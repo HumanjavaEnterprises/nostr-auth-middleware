@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-07-16
+
+### Fixed
+- CJS consumers could not `require()` the package: the build emitted CommonJS into `dist/cjs/` but shipped no `dist/cjs/package.json`, so under the root `"type": "module"` Node treated those files as ESM and threw. `build:cjs` now writes `dist/cjs/package.json` `{"type":"commonjs"}` after `tsc`, restoring the `require` export condition.
+
 ## [0.5.0] - 2026-03-08
 
 ### Added

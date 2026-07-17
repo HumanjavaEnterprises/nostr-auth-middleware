@@ -1,6 +1,6 @@
 {
   "name": "nostr-auth-middleware",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "A focused, security-first authentication middleware for Nostr applications",
   "author": "vveerrgg",
   "type": "module",
@@ -35,7 +35,7 @@
   "scripts": {
     "build": "npm run build:types && npm run build:cjs && npm run build:esm && npm run build:browser",
     "build:types": "tsc -p tsconfig.types.json",
-    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json",
     "build:esm": "tsc -p tsconfig.esm.json",
     "build:browser": "node esbuild.browser.mjs",
     "dev": "tsx watch src/index.ts",

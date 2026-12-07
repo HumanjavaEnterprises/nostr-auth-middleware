@@ -158,14 +158,12 @@ The middleware is fully compatible with modern browsers and works seamlessly wit
 import { NostrAuthMiddleware } from 'nostr-auth-middleware';
 ```
 
-2. **Initialize with Environment Variables**
-```javascript
-const auth = new NostrAuthMiddleware({
-  jwtSecret: import.meta.env.VITE_JWT_SECRET,  // For Vite
-  // or
-  jwtSecret: process.env.REACT_APP_JWT_SECRET  // For Create React App
-});
-```
+2. **Keep the JWT secret on the server**
+
+Signing and verifying tokens needs `JWT_SECRET`, and that must stay on your server. Never put
+it in browser code or in build-time variables such as `VITE_*` or `REACT_APP_*`: those are
+copied into the bundle that every visitor downloads. In the browser, sign the challenge with
+the user's Nostr signer and send it to your server, which holds the secret and issues the token.
 
 3. **Handle Browser-Specific Features**
 - Automatically detects and uses browser's localStorage for session management

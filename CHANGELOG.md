@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Development tools updated (vitest 5).
 
+### Build
+- The build clears `dist` first and writes `dist/cjs/package.json` itself, so `require()`
+  works from a clean build (it used to rely on a file left over from an older build).
+
 ## [0.6.0] - 2026-07-17
 
 ### Security

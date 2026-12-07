@@ -15,7 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   package can be loaded by tools, tests and apps that configure it later.
 
 ### Security
-- Development tools updated; no change to what the package depends on.
+- Removed the built-in test placeholder secret. A server started with `NODE_ENV=test`
+  and no `JWT_SECRET` used to sign tokens with a known string; it now refuses like any
+  other start without a secret.
+- nostr-crypto-utils updated to ^0.9.1.
+
+- Development tools updated (vitest 5).
 
 ## [0.6.0] - 2026-07-17
 

@@ -6,6 +6,8 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.{test,spec}.{js,ts}'],
     testTimeout: 10000,
+    // A throwaway secret for the test run only; the package itself has no fallback.
+    env: { JWT_SECRET: 'vitest-only-secret' },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

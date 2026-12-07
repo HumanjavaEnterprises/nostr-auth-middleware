@@ -51,7 +51,7 @@ const nostrConfig: NostrAuthConfig = {
   challengePrefix: 'nostr:auth:',
   supabaseUrl: config.supabaseUrl,
   supabaseKey: config.supabaseKey,
-  jwtSecret: config.jwtSecret || '',
+  jwtSecret: config.jwtSecret,
   jwtExpiresIn: '24h' as JWTExpiresIn,
   testMode: config.testMode,
   privateKey: config.privateKey,

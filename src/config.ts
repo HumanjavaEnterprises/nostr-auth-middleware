@@ -41,13 +41,10 @@ export const config: NostrAuthConfig = {
   logLevel: process.env.LOG_LEVEL || 'info',
   // Checked when used, not when the package loads, so importing it never throws.
   get jwtSecret(): string {
+    // No fallback, not even for tests: a known placeholder would let anyone forge tokens
+    // if a server were started with NODE_ENV=test. The test runner sets its own secret.
     const secret = process.env.JWT_SECRET;
-    if (!secret) {
-      if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
-        return 'test-only-placeholder-do-not-use-in-production';
-      }
-      throw new Error('FATAL: JWT_SECRET environment variable is required');
-    }
+    if (!secret) throw new Error('FATAL: JWT_SECRET environment variable is required');
     return secret;
   },
   jwtExpiresIn: (process.env.JWT_EXPIRES_IN || '24h') as JWTExpiresIn,

@@ -4,8 +4,7 @@
 
 Please report security problems privately. Do not open a public issue.
 
-- Use GitHub's private reporting: https://github.com/HumanjavaEnterprises/nostr-auth-middleware/security/advisories/new
-- Or email **security@humanjava.com** with the details.
+Use GitHub's private reporting: https://github.com/HumanjavaEnterprises/nostr-auth-middleware/security/advisories/new
 
 Please include what is affected, how to reproduce it, and the version you used.
 

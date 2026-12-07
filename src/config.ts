@@ -39,7 +39,8 @@ export const config: NostrAuthConfig = {
   challengePrefix: process.env.CHALLENGE_PREFIX || 'nostr:auth:',
   testMode: process.env.TEST_MODE === 'true',
   logLevel: process.env.LOG_LEVEL || 'info',
-  jwtSecret: (() => {
+  // Checked when used, not when the package loads, so importing it never throws.
+  get jwtSecret(): string {
     const secret = process.env.JWT_SECRET;
     if (!secret) {
       if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
@@ -48,7 +49,7 @@ export const config: NostrAuthConfig = {
       throw new Error('FATAL: JWT_SECRET environment variable is required');
     }
     return secret;
-  })(),
+  },
   jwtExpiresIn: (process.env.JWT_EXPIRES_IN || '24h') as JWTExpiresIn,
   supabaseUrl: getEnvWithWarning('SUPABASE_URL'),
   supabaseKey: getEnvWithWarning('SUPABASE_KEY'),
@@ -77,12 +78,15 @@ export function validateConfig(config: NostrAuthConfig): void {
   }
 
   // Log config (excluding sensitive values)
-  const sanitizedConfig = {
-    ...config,
-    privateKey: config.privateKey ? '***' : undefined,
-    jwtSecret: config.jwtSecret ? '***' : undefined,
-    supabaseKey: config.supabaseKey ? '***' : undefined
-  };
+  // Read plain values only: spreading the config would call the jwtSecret getter, which
+  // throws when JWT_SECRET is unset, and that check belongs to when the secret is used.
+  const sanitizedConfig: Record<string, unknown> = {};
+  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(config))) {
+    const value = 'value' in desc ? desc.value : undefined;
+    if (key === 'jwtSecret') sanitizedConfig[key] = process.env.JWT_SECRET ? '***' : 'not set';
+    else if (key === 'privateKey' || key === 'supabaseKey') sanitizedConfig[key] = value ? '***' : undefined;
+    else sanitizedConfig[key] = value;
+  }
 
   logger.info('Config validated:', sanitizedConfig);
 }

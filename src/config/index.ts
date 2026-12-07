@@ -55,11 +55,12 @@ export const config: NostrConfig = {
   privateKey: process.env.SERVER_PRIVATE_KEY,
   keyManagementMode: (process.env.KEY_MANAGEMENT_MODE as 'development' | 'production') || 'development',
   // Auth config
-  jwtSecret: (() => {
+  // Checked when used, not when the package loads, so importing it never throws.
+  get jwtSecret(): string {
     const secret = process.env.JWT_SECRET;
     if (!secret) throw new Error('FATAL: JWT_SECRET environment variable is required');
     return secret;
-  })(),
+  },
   jwtExpiresIn: '1h',
   testMode: process.env.TEST_MODE === 'true',
   // Optional configs

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-07
+
+### Fixed
+- Importing the package no longer throws when `JWT_SECRET` is unset. The check now runs
+  when the secret is first used (`config.jwtSecret`), with the same FATAL error, so the
+  package can be loaded by tools, tests and apps that configure it later.
+
+### Security
+- Development tools updated; no change to what the package depends on.
+
 ## [0.6.0] - 2026-07-17
 
 ### Security

@@ -25,7 +25,9 @@ export default [
         Buffer: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
-        require: 'readonly'
+        require: 'readonly',
+        URL: 'readonly',
+        setImmediate: 'readonly'
       }
     },
     plugins: {

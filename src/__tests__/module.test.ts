@@ -15,13 +15,15 @@ describe('Module exports', () => {
 
   it('should create a valid middleware instance', () => {
     const config: Partial<NostrAuthConfig> = {
-      jwtSecret: 'test-secret-key',
+      jwtSecret: 'test-secret-key-0123456789abcdef0123456789',
       jwtExpiresIn: '24h' as const,
       eventTimeoutMs: 5000,
-      keyManagementMode: 'development' as const
+      keyManagementMode: 'development' as const,
+      expectedOrigin: 'https://app.example.com'
     };
 
     const middleware = createNostrAuth(config as NostrAuthConfig);
+    middleware.destroy();
     expect(middleware).toBeInstanceOf(NostrAuthMiddleware);
     expect(middleware.getRouter).toBeDefined();
     expect(typeof middleware.getRouter).toBe('function');

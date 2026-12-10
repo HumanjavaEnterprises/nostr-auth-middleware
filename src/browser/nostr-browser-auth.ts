@@ -4,6 +4,7 @@
  */
 
 import type { NostrEvent } from '../types.js';
+import { resolveServiceOrigin } from './origin.js';
 
 // NIP-07 type definitions
 declare global {
@@ -26,8 +27,14 @@ export interface NostrBrowserConfig {
   challengeTemplate?: string;
   /** Timeout in milliseconds for getPublicKey and signEvent operations */
   timeout?: number;
-  /** Server URL for fetching challenges (e.g., 'https://auth.example.com') */
+  /** Server URL for fetching challenges (e.g., 'https://auth.example.com/auth/nostr') */
   serverUrl?: string;
+  /**
+   * Origin of the service being logged in to, sent in the ['relay', <origin>] tag that
+   * the server checks against its `expectedOrigin`. Default: the page origin
+   * (`window.location`), or the origin of an absolute `serverUrl` outside a browser.
+   */
+  origin?: string;
 }
 
 export class NostrBrowserAuth {
@@ -35,12 +42,14 @@ export class NostrBrowserAuth {
   private readonly timeout: number;
   private readonly challengeTemplate: string;
   private readonly serverUrl: string;
+  private readonly origin?: string;
 
   constructor(config?: NostrBrowserConfig) {
     this.kind = config?.customKind || 22242;
     this.timeout = config?.timeout || 30000;
     this.challengeTemplate = config?.challengeTemplate || 'Sign this message to authenticate: %challenge%';
     this.serverUrl = config?.serverUrl || '';
+    this.origin = config?.origin;
   }
 
   /**
@@ -54,7 +63,7 @@ export class NostrBrowserAuth {
       throw new Error('Server URL is required to fetch challenges. Set serverUrl in NostrBrowserConfig.');
     }
 
-    const response = await fetch(`${this.serverUrl}/challenge/${pubkey}`);
+    const response = await fetch(`${this.serverUrl}/challenge/${encodeURIComponent(pubkey)}`);
     if (!response.ok) {
       throw new Error('Failed to get challenge from server');
     }
@@ -80,37 +89,36 @@ export class NostrBrowserAuth {
       throw new Error('Nostr extension not found. Please install a Nostr extension like nos2x or Alby.');
     }
 
-    try {
-      // Step 1: Get public key and request read permission
-      const pubkey = await window.nostr.getPublicKey();
-      
-      // Step 2: Fetch a challenge from the server
-      const { challenge, timestamp } = await this.createChallenge(pubkey);
-      
-      // Step 3: Request signature permission by asking user to sign the challenge
-      const event = {
-        kind: this.kind,
-        created_at: timestamp,
-        content: this.challengeTemplate.replace('%challenge%', challenge),
-        tags: [
-          ['p', pubkey],
-          ['challenge', challenge]
-        ]
-      } as NostrEvent;
+    const origin = resolveServiceOrigin(this.origin, this.serverUrl);
 
-      // This will trigger the extension's permission popup
-      const signedEvent = await window.nostr.signEvent(event);
-      
-      return {
-        pubkey,
-        timestamp: Date.now(),
-        challenge,
-        signedEvent
-      };
-    } catch (error) {
-      console.error('Nostr authentication failed:', error);
-      throw error;
-    }
+    // Step 1: Get public key and request read permission
+    const pubkey = await window.nostr.getPublicKey();
+
+    // Step 2: Fetch a challenge from the server
+    const { challenge, timestamp } = await this.createChallenge(pubkey);
+
+    // Step 3: Request signature permission by asking user to sign the challenge.
+    // The ['relay', origin] tag binds the event to this service (NIP-42 semantics).
+    const event = {
+      kind: this.kind,
+      created_at: timestamp,
+      content: this.challengeTemplate.replace('%challenge%', challenge),
+      tags: [
+        ['relay', origin],
+        ['p', pubkey],
+        ['challenge', challenge]
+      ]
+    } as NostrEvent;
+
+    // This will trigger the extension's permission popup
+    const signedEvent = await window.nostr.signEvent(event);
+
+    return {
+      pubkey,
+      timestamp: Date.now(),
+      challenge,
+      signedEvent
+    };
   }
 
   /**

@@ -1,50 +1,28 @@
 import { build } from 'esbuild';
-import path from 'path';
 
-// Plugin to replace Node builtins with empty modules (same as webpack fallback: false)
-// Stub Node builtins that aren't needed in browser
-// Keep 'buffer' — still used by bech32 encoding in nostr-crypto-utils nip-19
-const emptyNodeBuiltins = {
-  name: 'empty-node-builtins',
-  setup(build) {
-    const builtins = [
-      'crypto', 'stream', 'os', 'fs', 'path', 'http', 'https',
-      'util', 'zlib', 'vm', 'assert', 'constants',
-      'net', 'tls', 'child_process',
-    ];
-    const filter = new RegExp(`^(${builtins.join('|')})$`);
-
-    build.onResolve({ filter }, (args) => ({
-      path: args.path,
-      namespace: 'empty-node-builtin',
-    }));
-
-    build.onLoad({ filter: /.*/, namespace: 'empty-node-builtin' }, () => ({
-      contents: 'export default {};',
-      loader: 'js',
-    }));
-  },
-};
-
+// Script-tag (IIFE) build of the CLIENT-ONLY browser entry, exposed as
+// `nostr-auth-middleware/browser.min.js` with the global `NostrAuthMiddleware`.
+// Bundlers should use the ESM entry `nostr-auth-middleware/browser` instead.
+// No Node builtins are stubbed and nothing is marked external: if server code ever
+// leaks into src/browser.ts, this build fails instead of shipping a broken bundle.
 const result = await build({
   entryPoints: ['src/browser.ts'],
   bundle: true,
   minify: true,
-  sourcemap: true,
+  sourcemap: false,
   format: 'iife',
   globalName: 'NostrAuthMiddleware',
   outfile: 'dist/browser/nostr-auth-middleware.min.js',
   target: ['es2020'],
   platform: 'browser',
-  external: ['express', 'winston', 'jsonwebtoken'],
-  alias: {
-    '@': path.resolve('src'),
-    'nostr-crypto-utils/nip46': path.resolve('node_modules/nostr-crypto-utils/dist/cjs/nips/nip-46.js'),
-    'nostr-crypto-utils': path.resolve('node_modules/nostr-crypto-utils/dist/cjs/index.js'),
-  },
-  plugins: [emptyNodeBuiltins],
   metafile: true,
 });
+
+const forbidden = /node_modules\/(express|jsonwebtoken|winston|@supabase|dotenv|cors|helmet)\//;
+const leaked = Object.keys(result.metafile.inputs).filter((f) => forbidden.test(f));
+if (leaked.length) {
+  throw new Error(`Server code leaked into the browser bundle:\n${leaked.join('\n')}`);
+}
 
 const output = Object.entries(result.metafile.outputs)
   .filter(([k]) => k.endsWith('.js'))

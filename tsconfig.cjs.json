@@ -4,6 +4,9 @@
     "module": "CommonJS",
     "moduleResolution": "Node",
     "outDir": "./dist/cjs",
-    "declarationDir": "./dist/types"
+    "declarationDir": "./dist/types",
+    "paths": {
+      "nostr-crypto-utils/nip46": ["./node_modules/nostr-crypto-utils/dist/types/nips/nip-46.d.ts"]
+    }
   }
 }

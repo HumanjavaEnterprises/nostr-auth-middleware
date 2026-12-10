@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Request, Response, NextFunction } from 'express';
 import { Nip46SignerMiddleware } from '../middleware/nip46-signer.middleware.js';
 import type { Nip46SignerConfig } from '../types.js';
-import type { Nip46SignerHandlers } from 'nostr-crypto-utils/nip46';
+import type { Nip46SignerHandlers } from 'nostr-crypto-utils';
 
 // Mock nostr-crypto-utils/nip46
 vi.mock('nostr-crypto-utils/nip46', () => ({
@@ -11,6 +11,7 @@ vi.mock('nostr-crypto-utils/nip46', () => ({
   handleSignerRequest: vi.fn(),
   createBunkerURI: vi.fn(),
   createRequestFilter: vi.fn(),
+  createResponse: vi.fn((id: string, result?: string, error?: string) => ({ id, result, error })),
 }));
 
 // Mock nostr-crypto-utils (for getPublicKeySync)
@@ -153,7 +154,7 @@ describe('Nip46SignerMiddleware', () => {
         mockNext
       );
 
-      expect(unwrapRequest).toHaveBeenCalledWith(mockEvent, testConfig.signerSecretKey);
+      expect(unwrapRequest).toHaveBeenCalledWith(mockEvent, testConfig.signerSecretKey, expect.objectContaining({ maxAgeSeconds: 300 }));
       expect(handleSignerRequest).toHaveBeenCalled();
       expect(wrapResponse).toHaveBeenCalledWith(
         { id: 'req1', result: 'ack' },
@@ -231,19 +232,12 @@ describe('Nip46SignerMiddleware', () => {
     });
   });
 
-  describe('handleBunkerUri', () => {
-    it('should return bunker URI', () => {
+  describe('getBunkerUri', () => {
+    it('should return bunker URI to the operator (no HTTP route)', () => {
       (createBunkerURI as any).mockReturnValue('bunker://aaa...?relay=wss://relay.example.com&secret=test-secret');
 
-      middleware.handleBunkerUri(
-        mockReq as Request,
-        mockRes as Response
-      );
-
+      expect(middleware.getBunkerUri()).toContain('bunker://');
       expect(createBunkerURI).toHaveBeenCalledWith(testConfig.signerPubkey, testConfig.relays, testConfig.secret);
-      expect(mockRes.json).toHaveBeenCalledWith({
-        bunkerUri: expect.stringContaining('bunker://'),
-      });
     });
   });
 

@@ -2,197 +2,226 @@
  * @fileoverview Service for handling Nostr authentication operations
  */
 
-import crypto from 'crypto';
 import { NostrEvent, NostrProfile, VerificationResult, NostrAuthConfig } from '../types.js';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { validateChallengeEvent, getChallengeTagValue } from '../validators/event.validator.js';
+import {
+  validateChallengeEvent,
+  getChallengeTagValue,
+  isEventBoundToOrigin,
+  isValidPubkey,
+  normalizeOrigin,
+} from '../validators/event.validator.js';
 import { createLogger } from '../utils/logger.js';
-import { generateJWT } from '../utils/jwt.utils.js';
+import { assertJwtSecret, generateJWT, verifyJWT, type SessionTokenPayload } from '../utils/jwt.utils.js';
+import { createChallengeToken, deriveChallengeKey, parseChallengeToken } from '../utils/challenge-token.js';
+import {
+  MemoryNonceStore,
+  NonceStoreFullError,
+  VERIFY_BUSY_ERROR,
+  SupabaseNonceStore,
+  type ConsumedNonceStore,
+  type SupabaseLike,
+} from '../stores/nonce-store.js';
 
 const logger = createLogger('NostrService');
 
 const DEFAULT_EVENT_TIMEOUT_MS = 300000; // 5 minutes
 const DEFAULT_JWT_EXPIRES_IN = '1h' as const;
 
-type SupabaseChallenge = {
-  id: string;
-  challenge: string;
-  created_at: number;
-  expires_at: number;
-  pubkey: string;
-};
+/**
+ * Lazily creates a supabase-js client from url + key. `@supabase/supabase-js` is an
+ * OPTIONAL peer dependency and is only imported when this path is actually used.
+ */
+function lazySupabase(url: string, key: string): () => Promise<SupabaseLike> {
+  let client: Promise<SupabaseLike> | undefined;
+  return () => {
+    // Variable specifier: keeps bundlers and tsc from requiring the optional peer.
+    const specifier = '@supabase/supabase-js';
+    client ??= (import(specifier) as Promise<{ createClient(u: string, k: string): unknown }>).then(
+      (mod) => mod.createClient(url, key) as SupabaseLike,
+      () => {
+        throw new Error('supabaseUrl/supabaseKey need the optional peer dependency @supabase/supabase-js');
+      }
+    );
+    return client;
+  };
+}
+
+/** A nonce store that resolves its Supabase client on first use. */
+class DeferredSupabaseNonceStore implements ConsumedNonceStore {
+  private store?: Promise<SupabaseNonceStore>;
+  constructor(private readonly getClient: () => Promise<SupabaseLike>) {}
+  async consume(nonce: string, expiresAt: number): Promise<boolean> {
+    this.store ??= this.getClient().then((c) => new SupabaseNonceStore(c));
+    return (await this.store).consume(nonce, expiresAt);
+  }
+}
+
+/**
+ * Copies the event's fields once into a plain object, so later reads cannot observe
+ * different values (getters, proxies). Only own data properties are used.
+ */
+function snapshotEvent(event: unknown): NostrEvent | null {
+  if (!event || typeof event !== 'object') return null;
+  const read = (key: string): unknown => {
+    const d = Object.getOwnPropertyDescriptor(event, key);
+    return d && 'value' in d ? d.value : undefined;
+  };
+  const tags = read('tags');
+  if (!Array.isArray(tags)) return null;
+  const copiedTags: string[][] = [];
+  for (const tag of tags) {
+    if (!Array.isArray(tag) || !tag.every((v) => typeof v === 'string')) return null;
+    copiedTags.push([...tag]);
+  }
+  return {
+    id: read('id') as string,
+    pubkey: read('pubkey') as string,
+    created_at: read('created_at') as number,
+    kind: read('kind') as number,
+    tags: copiedTags,
+    content: read('content') as string,
+    sig: read('sig') as string,
+  };
+}
 
 export class NostrService {
   private readonly config: NostrAuthConfig;
-  private readonly supabase?: SupabaseClient;
-  private challengeStore: Map<string, { challenge: string; pubkey: string; createdAt: number }> = new Map();
-  private cleanupInterval?: ReturnType<typeof setInterval>;
+  private readonly nonceStore: ConsumedNonceStore;
+  private readonly ownsStore: boolean;
+  private readonly getSupabase?: () => Promise<SupabaseLike>;
+  private readonly expectedOrigins: string[];
+  private readonly requireOriginTag: boolean;
+  private readonly challengeKey: Buffer;
+  private readonly challengePrefix: string;
 
+  /**
+   * @throws {Error} If `jwtSecret` is missing or shorter than 32 bytes, or if the origin
+   *   binding is on (default) and `expectedOrigin` is missing/invalid.
+   */
   constructor(config: NostrAuthConfig) {
-    // Set default values for required properties
+    assertJwtSecret(config?.jwtSecret);
+
     this.config = {
       ...config,
       eventTimeoutMs: config.eventTimeoutMs || DEFAULT_EVENT_TIMEOUT_MS,
       jwtExpiresIn: config.jwtExpiresIn || DEFAULT_JWT_EXPIRES_IN,
-      jwtSecret: config.jwtSecret // This must be provided
     };
-
-    if (!this.config.jwtSecret) {
-      throw new Error('JWT secret is required');
+    this.challengeKey = deriveChallengeKey(config.jwtSecret);
+    this.challengePrefix = config.challengePrefix || 'nostr-auth:';
+    if (/[\s.]/.test(this.challengePrefix)) {
+      throw new Error('challengePrefix must not contain whitespace or dots');
     }
 
-    if (config.supabaseUrl && config.supabaseKey) {
-      this.supabase = createClient(config.supabaseUrl, config.supabaseKey);
+    this.requireOriginTag = config.requireOriginTag !== false;
+    const origins = config.expectedOrigin === undefined
+      ? []
+      : Array.isArray(config.expectedOrigin) ? config.expectedOrigin : [config.expectedOrigin];
+    this.expectedOrigins = origins.map((o) => {
+      const n = typeof o === 'string' ? normalizeOrigin(o) : null;
+      if (!n) throw new Error(`Invalid expectedOrigin: ${String(o)}`);
+      return n;
+    });
+    if (this.requireOriginTag && this.expectedOrigins.length === 0) {
+      throw new Error(
+        "expectedOrigin is required (e.g. 'https://app.example.com'): signed auth events must be bound " +
+        'to this service with a [\'relay\', <origin>] tag. Set requireOriginTag: false to opt out.'
+      );
     }
 
-    // Periodically clean up expired challenges from in-memory store (every 60 seconds)
-    this.cleanupInterval = setInterval(() => {
-      const now = Date.now();
-      for (const [id, entry] of this.challengeStore) {
-        if (now - entry.createdAt > this.config.eventTimeoutMs) {
-          this.challengeStore.delete(id);
-        }
-      }
-    }, 60000);
+    if (config.supabase) {
+      const client = config.supabase;
+      this.getSupabase = async () => client;
+    } else if (config.supabaseUrl && config.supabaseKey) {
+      this.getSupabase = lazySupabase(config.supabaseUrl, config.supabaseKey);
+    }
+
+    if (config.nonceStore) {
+      this.nonceStore = config.nonceStore;
+      this.ownsStore = false;
+    } else if (config.supabase) {
+      this.nonceStore = new SupabaseNonceStore(config.supabase);
+      this.ownsStore = true;
+    } else if (this.getSupabase) {
+      this.nonceStore = new DeferredSupabaseNonceStore(this.getSupabase);
+      this.ownsStore = true;
+    } else {
+      this.nonceStore = new MemoryNonceStore({ maxEntries: config.maxConsumedNonces });
+      this.ownsStore = true;
+    }
   }
 
   /**
-   * Stops the periodic cleanup interval (for graceful shutdown)
+   * Releases the nonce store's timer (if this service created the store)
    */
   destroy(): void {
-    if (this.cleanupInterval) {
-      clearInterval(this.cleanupInterval);
+    if (this.ownsStore) {
+      this.nonceStore.destroy?.();
     }
   }
 
   /**
-   * Creates a challenge for a given public key
-   * @param {string} pubkey - Public key to create challenge for
+   * Creates a stateless, HMAC-protected challenge for a public key. Nothing is stored,
+   * so challenge requests cannot fill a store or cancel anyone's login.
+   * @param {string} pubkey - 64-char lowercase hex public key
    * @returns {Promise<string>} Challenge string
+   * @throws {Error} 'Invalid pubkey' for a malformed key
    */
   async createChallenge(pubkey: string): Promise<string> {
-    const now = Math.floor(Date.now() / 1000);
-    const challenge: SupabaseChallenge = {
-      id: crypto.randomBytes(32).toString('hex'),
-      challenge: `${this.config.challengePrefix || 'nostr-auth:'} ${crypto.randomBytes(32).toString('hex')}`,
-      created_at: now,
-      expires_at: now + Math.floor(this.config.eventTimeoutMs / 1000),
-      pubkey
-    };
-
-    if (this.supabase) {
-      try {
-        // Clear any prior live challenges for this pubkey so at most one exists.
-        // Without this, a second challenge request (reload / retry / double-click)
-        // leaves multiple rows and the .single() lookup in verifyChallenge errors,
-        // permanently locking the user out until the stale rows expire.
-        await this.supabase
-          .from('challenges')
-          .delete()
-          .eq('pubkey', pubkey);
-
-        await this.supabase
-          .from('challenges')
-          .insert([challenge]);
-      } catch (error) {
-        logger.error('Failed to store challenge:', error);
-      }
-    } else {
-      // Store in in-memory challenge store as fallback.
-      // Clear any prior live challenges for this pubkey (single live challenge).
-      for (const [id, entry] of this.challengeStore) {
-        if (entry.pubkey === pubkey) {
-          this.challengeStore.delete(id);
-        }
-      }
-      this.challengeStore.set(challenge.id, {
-        challenge: challenge.challenge,
-        pubkey,
-        createdAt: Date.now()
-      });
+    if (!isValidPubkey(pubkey)) {
+      throw new Error('Invalid pubkey');
     }
-
-    return challenge.challenge;
+    return createChallengeToken(this.challengeKey, this.challengePrefix, pubkey, this.config.eventTimeoutMs);
   }
 
   /**
-   * Verifies a signed challenge
-   * @param {NostrEvent} event - Signed event containing the challenge
+   * Verifies a signed challenge event and consumes its nonce (single use).
+   * @param {NostrEvent} input - Signed event containing the challenge
    * @returns {Promise<VerificationResult>} Verification result
    */
-  async verifyChallenge(event: NostrEvent): Promise<VerificationResult> {
+  async verifyChallenge(input: NostrEvent): Promise<VerificationResult> {
     try {
+      // Read every field exactly once; everything below uses this copy.
+      const event = snapshotEvent(input);
+      if (!event) {
+        return { success: false, error: 'Invalid challenge event' };
+      }
+
       // SECURITY: Enforce the full challenge-event contract before trusting the
-      // event — correct kind (default 22242), a ['challenge', nonce] tag, id/hash
-      // integrity, valid signature, and a fresh timestamp. The old path called the
-      // generic validateEvent (no kind / tag / id check), so ANY signed event from
-      // the target pubkey (a kind-1 note, a DM, ...) was accepted, and the Supabase
-      // branch never compared the signed challenge to the issued one at all —
-      // an unauthenticated account-takeover / replay.
+      // event — correct kind (default 22242), a ['challenge', ...] tag, id/hash
+      // integrity, valid signature, and a fresh timestamp.
       const expectedKind = this.config.customKind ?? 22242;
       const isValidChallengeEvent = await validateChallengeEvent(event, expectedKind);
       if (!isValidChallengeEvent) {
         return { success: false, error: 'Invalid challenge event' };
       }
 
-      // Bind the signed event to a specific issued challenge via its challenge tag.
-      const signedChallenge = getChallengeTagValue(event);
-      if (!signedChallenge) {
-        return { success: false, error: 'Missing challenge tag' };
+      // SECURITY: the event must be bound to THIS service (NIP-42 ['relay', <origin>] tag),
+      // so a challenge relayed by another site and signed there is not accepted here.
+      if (this.requireOriginTag && !isEventBoundToOrigin(event, this.expectedOrigins)) {
+        return { success: false, error: 'Event not bound to this origin' };
       }
 
-      if (this.supabase) {
-        // Look up the issued challenge for this pubkey and require the signed
-        // challenge nonce to match exactly. maybeSingle() (not single()) so a
-        // stray extra row does not throw and lock the user out.
-        const { data } = await this.supabase
-          .from('challenges')
-          .select<'*', SupabaseChallenge>('*')
-          .eq('pubkey', event.pubkey || '')
-          .eq('challenge', signedChallenge)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+      // The challenge must carry our MAC and be issued to the signing pubkey.
+      const issued = parseChallengeToken(this.challengeKey, this.challengePrefix, getChallengeTagValue(event));
+      if (!issued || issued.pubkey !== event.pubkey) {
+        return { success: false, error: 'Challenge not found' };
+      }
+      if (issued.expiresAt <= Date.now()) {
+        return { success: false, error: 'Challenge expired' };
+      }
 
-        if (!data) {
-          return { success: false, error: 'Challenge not found' };
+      // Atomic single use: of concurrent verifications only one records the nonce.
+      let first: boolean;
+      try {
+        first = await this.nonceStore.consume(issued.nonce, issued.expiresAt);
+      } catch (error) {
+        if (error instanceof NonceStoreFullError) {
+          return { success: false, error: VERIFY_BUSY_ERROR };
         }
-
-        const now = Math.floor(Date.now() / 1000);
-        if (data.expires_at < now) {
-          // Clear the expired challenge so it cannot be retried.
-          await this.supabase.from('challenges').delete().eq('id', data.id);
-          return { success: false, error: 'Challenge expired' };
-        }
-
-        // Delete used challenge (single-use)
-        await this.supabase
-          .from('challenges')
-          .delete()
-          .eq('id', data.id);
-      } else {
-        // Verify against in-memory challenge store: match the issued challenge
-        // nonce (challenge tag) for this pubkey.
-        let matchedId: string | null = null;
-
-        for (const [id, entry] of this.challengeStore) {
-          if (entry.challenge === signedChallenge && entry.pubkey === event.pubkey) {
-            // Check if challenge has expired (TTL)
-            if (Date.now() - entry.createdAt > this.config.eventTimeoutMs) {
-              this.challengeStore.delete(id);
-              return { success: false, error: 'Challenge expired' };
-            }
-            matchedId = id;
-            break;
-          }
-        }
-
-        if (!matchedId) {
-          return { success: false, error: 'Challenge not found' };
-        }
-
-        // Delete used challenge (single-use)
-        this.challengeStore.delete(matchedId);
+        throw error;
+      }
+      if (!first) {
+        return { success: false, error: 'Challenge not found' };
       }
 
       return {
@@ -209,34 +238,50 @@ export class NostrService {
   }
 
   /**
-   * Generates a JWT token for a verified public key
+   * Generates a session JWT for a verified public key
    * @param {string} pubkey - Public key to generate token for
    * @returns {Promise<string>} JWT token
    */
   async generateToken(pubkey: string): Promise<string> {
-    // Cast the expiration time to the correct type
     const expiresIn = this.config.jwtExpiresIn as `${number}h` | `${number}m` | `${number}s` | `${number}d`;
-    return generateJWT(pubkey, this.config.jwtSecret, expiresIn);
+    return generateJWT(pubkey, this.config.jwtSecret, expiresIn, {
+      issuer: this.config.jwtIssuer,
+      audience: this.config.jwtAudience,
+    });
   }
 
   /**
-   * Retrieves a user's profile
+   * Verifies a session JWT issued by this service (HS256 signature, exp, iss/aud if configured)
+   * @param {string} token - The JWT
+   * @returns {SessionTokenPayload} The verified payload
+   * @throws {Error} 'Invalid JWT'
+   */
+  verifyToken(token: string): SessionTokenPayload {
+    return verifyJWT(token, this.config.jwtSecret, {
+      issuer: this.config.jwtIssuer,
+      audience: this.config.jwtAudience,
+    });
+  }
+
+  /**
+   * Retrieves a user's profile from the Supabase `profiles` table (if Supabase is configured)
    * @param {string} pubkey - Public key to fetch profile for
    * @returns {Promise<NostrProfile | null>} User profile or null if not found
    */
   async getProfile(pubkey: string): Promise<NostrProfile | null> {
-    if (!this.supabase) {
+    if (!this.getSupabase || !isValidPubkey(pubkey)) {
       return null;
     }
 
     try {
-      const { data } = await this.supabase
+      const supabase = await this.getSupabase();
+      const { data, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('pubkey', pubkey)
-        .single();
+        .maybeSingle();
 
-      if (!data) {
+      if (error || !data) {
         return null;
       }
 

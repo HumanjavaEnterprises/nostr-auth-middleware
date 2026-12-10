@@ -1,17 +1,14 @@
 /**
  * @fileoverview JSON Web Token (JWT) utilities for authentication
- * Provides functions for generating and verifying JWTs with Nostr public keys
+ * Session tokens are HS256 JWTs carrying `{ pubkey, sub, jti, iat, exp[, iss, aud] }`.
  * @module jwt-utils
  */
 
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import { createLogger } from './logger.js';
-
-const logger = createLogger('JWTUtils');
 
 /**
  * Type for JWT expiration time format
- * @typedef {`${number}h` | `${number}m` | `${number}s` | `${number}d`} JWTExpiresIn
  * @example
  * const expiresIn: JWTExpiresIn = '24h'; // 24 hours
  * const expiresIn: JWTExpiresIn = '30m'; // 30 minutes
@@ -19,45 +16,98 @@ const logger = createLogger('JWTUtils');
  */
 type JWTExpiresIn = `${number}h` | `${number}m` | `${number}s` | `${number}d`;
 
+/** Minimum JWT secret length in bytes (HS256 key should be at least the hash size). */
+export const MIN_JWT_SECRET_BYTES = 32;
+
+/** Optional claims bound into / required from a session token. */
+export interface JWTClaimOptions {
+  /** `iss` claim: set on sign, required on verify */
+  issuer?: string;
+  /** `aud` claim: set on sign, required on verify */
+  audience?: string;
+}
+
+/** Verified session token payload. */
+export interface SessionTokenPayload {
+  pubkey: string;
+  sub: string;
+  jti?: string;
+  iat: number;
+  exp: number;
+  iss?: string;
+  aud?: string | string[];
+}
+
 /**
- * Generates a JWT token for a given public key
- * @param {string} pubkey - The Nostr public key to encode in the token
- * @param {string} secret - The secret key used to sign the token
- * @param {JWTExpiresIn} expiresIn - Token expiration time (e.g., '24h', '60m')
- * @returns {string} The generated JWT token
- * @throws {Error} If token generation fails
- * @example
- * const token = generateJWT('npub1...', 'secret123', '24h');
+ * Throws unless `secret` is a string of at least MIN_JWT_SECRET_BYTES bytes (UTF-8).
+ * There is no default secret: a missing or short secret is a configuration error.
+ * @param {unknown} secret - The configured JWT secret
  */
-export function generateJWT(pubkey: string, secret: string, expiresIn: JWTExpiresIn): string {
-  try {
-    return jwt.sign({ pubkey }, secret, { expiresIn, algorithm: 'HS256' });
-  } catch (error) {
-    logger.error('Error generating JWT:', error);
-    throw error;
+export function assertJwtSecret(secret: unknown): asserts secret is string {
+  if (typeof secret !== 'string' || secret.length === 0) {
+    throw new Error('jwtSecret is required (no default secret is provided)');
+  }
+  if (Buffer.byteLength(secret, 'utf8') < MIN_JWT_SECRET_BYTES) {
+    throw new Error(`jwtSecret must be at least ${MIN_JWT_SECRET_BYTES} bytes long`);
   }
 }
 
 /**
- * Verifies a JWT token and extracts the public key
- * @param {string} token - The JWT token to verify
- * @param {string} secret - The secret key used to verify the token
- * @returns {{ pubkey: string }} Object containing the verified public key
- * @throws {Error} If token verification fails or token is invalid
- * @example
- * try {
- *   const { pubkey } = verifyJWT('eyJhbG...', 'secret123');
- *   console.log('Valid token for pubkey:', pubkey);
- * } catch (error) {
- *   console.error('Invalid token');
- * }
+ * Generates an HS256 session JWT for a public key.
+ * @param {string} pubkey - 64-char hex Nostr public key
+ * @param {string} secret - Signing secret (>= 32 bytes)
+ * @param {JWTExpiresIn} expiresIn - Token lifetime (e.g. '1h')
+ * @param {JWTClaimOptions} [options] - Optional `iss` / `aud`
+ * @returns {string} The signed token
  */
-export function verifyJWT(token: string, secret: string): { pubkey: string } {
+export function generateJWT(
+  pubkey: string,
+  secret: string,
+  expiresIn: JWTExpiresIn,
+  options: JWTClaimOptions = {}
+): string {
+  assertJwtSecret(secret);
+  return jwt.sign({ pubkey }, secret, {
+    expiresIn,
+    algorithm: 'HS256',
+    subject: pubkey,
+    jwtid: crypto.randomBytes(16).toString('hex'),
+    ...(options.issuer ? { issuer: options.issuer } : {}),
+    ...(options.audience ? { audience: options.audience } : {}),
+  });
+}
+
+/**
+ * Verifies a session JWT: HS256 signature (no other algorithm accepted), `exp` present
+ * and not passed, `iss` / `aud` when configured, and a 64-hex `pubkey` claim.
+ * @param {string} token - The JWT
+ * @param {string} secret - The signing secret
+ * @param {JWTClaimOptions} [options] - Required `iss` / `aud`
+ * @returns {SessionTokenPayload} The verified payload
+ * @throws {Error} 'Invalid JWT' on any failure
+ */
+export function verifyJWT(token: string, secret: string, options: JWTClaimOptions = {}): SessionTokenPayload {
+  assertJwtSecret(secret);
+  let decoded: unknown;
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as { pubkey: string };
-    return decoded;
-  } catch (error) {
-    logger.error('Error verifying JWT:', { error: error instanceof Error ? error.message : String(error) });
+    decoded = jwt.verify(token, secret, {
+      algorithms: ['HS256'],
+      ...(options.issuer ? { issuer: options.issuer } : {}),
+      ...(options.audience ? { audience: options.audience } : {}),
+    });
+  } catch {
     throw new Error('Invalid JWT');
   }
+  const payload = decoded as Partial<SessionTokenPayload> | string;
+  if (
+    typeof payload !== 'object' ||
+    payload === null ||
+    typeof payload.exp !== 'number' ||
+    typeof payload.pubkey !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(payload.pubkey) ||
+    (payload.sub !== undefined && payload.sub !== payload.pubkey)
+  ) {
+    throw new Error('Invalid JWT');
+  }
+  return payload as SessionTokenPayload;
 }

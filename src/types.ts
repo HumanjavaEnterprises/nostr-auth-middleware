@@ -2,6 +2,8 @@
  * Core type definitions for Nostr authentication
  */
 
+import type { ConsumedNonceStore, SupabaseLike } from './stores/nonce-store.js';
+
 /**
  * Base Nostr event interface
  */
@@ -59,6 +61,33 @@ export interface NostrAuthConfig {
   jwtExpiry?: number;
   challengeTemplate?: string;
   timeout?: number;
+
+  /**
+   * Origin(s) of this service, e.g. 'https://app.example.com'. A signed auth event is
+   * accepted only if it carries a ['relay', <url>] tag (NIP-42 semantics) whose origin
+   * is one of these. Required while `requireOriginTag` is on (the default).
+   */
+  expectedOrigin?: string | string[];
+  /**
+   * Require the ['relay', <origin>] binding tag (default: true). Setting this to false
+   * restores the pre-0.7 behaviour, where a challenge relayed by another site is valid.
+   */
+  requireOriginTag?: boolean;
+  /** JWT `iss` claim: set on issued tokens and required by verifyToken() */
+  jwtIssuer?: string;
+  /** JWT `aud` claim: set on issued tokens and required by verifyToken() */
+  jwtAudience?: string;
+  /**
+   * Where consumed challenge nonces are recorded (challenges themselves are stateless).
+   * Defaults to a bounded in-memory store (one process only), or to a Supabase store
+   * when `supabase` (or `supabaseUrl` + `supabaseKey`) is given. Several instances
+   * must share one store.
+   */
+  nonceStore?: ConsumedNonceStore;
+  /** A supabase-js v2 client (from the optional peer @supabase/supabase-js) */
+  supabase?: SupabaseLike;
+  /** In-memory nonce store: maximum consumed nonces held (default 100000) */
+  maxConsumedNonces?: number;
 }
 
 /**
@@ -131,6 +160,12 @@ export interface Nip46AuthConfig {
   serverUrl?: string;
   /** Requested permissions (comma-separated) */
   permissions?: string;
+  /**
+   * Origin of the service being logged in to, sent in the ['relay', <origin>] tag the
+   * server checks. Default: the page origin (`window.location`),
+   * or the origin of an absolute `serverUrl` outside a browser.
+   */
+  origin?: string;
 }
 
 /**
@@ -141,8 +176,27 @@ export interface Nip46SignerConfig {
   signerSecretKey: string;
   /** Signer's public key (hex) — derived from signerSecretKey if not provided */
   signerPubkey?: string;
-  /** Expected connection secret */
+  /** Expected connection secret (compared in constant time) */
   secret?: string;
+  /**
+   * Approval callback for `connect`; the client is authenticated only if it returns
+   * true. Called after any `secret` check passes. With no `secret`, this is the gate.
+   */
+  onConnect?: (clientPubkey: string, params: string[]) => boolean | Promise<boolean>;
+  /**
+   * Accept ANY `connect` when neither `secret` nor `onConnect` is set. Dangerous;
+   * default false. Without one of the three the constructor throws (fail closed).
+   */
+  allowOpenConnect?: boolean;
+  /**
+   * Let the connect `secret` be used by more than one client (default false: the first
+   * successful connect consumes it, as NIP-46 intends).
+   */
+  reusableSecret?: boolean;
+  /** Reject request events older/newer than this many seconds (default 300). */
+  requestMaxAgeSeconds?: number;
+  /** Maximum remembered request ids for replay protection (default 10000). */
+  maxSeenRequests?: number;
   /** Relay URLs to advertise */
   relays: string[];
   /** Require connect handshake before other methods (default: true) */

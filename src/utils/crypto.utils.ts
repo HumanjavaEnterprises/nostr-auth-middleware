@@ -12,6 +12,7 @@ import {
   finalizeEvent,
   verifySignature as verifyNostrSignature
 } from 'nostr-crypto-utils';
+import type { SignedNostrEvent, NostrEvent as CryptoNostrEvent } from 'nostr-crypto-utils';
 import { NostrEvent } from '../types.js';
 
 /**
@@ -37,7 +38,7 @@ export function getPublicKey(privateKey: string): string {
  * @returns {Promise<boolean>} True if signature is valid, false otherwise
  */
 export async function verifySignature(event: NostrEvent): Promise<boolean> {
-  return verifyNostrSignature(event);
+  return verifyNostrSignature(event as SignedNostrEvent);
 }
 
 /**
@@ -51,7 +52,7 @@ export async function verifySignature(event: NostrEvent): Promise<boolean> {
  * a string — i.e. always mismatch. Callers must now `await` the result.
  */
 export async function generateEventHash(event: Partial<NostrEvent>): Promise<string> {
-  return getEventHash(event as NostrEvent);
+  return getEventHash(event as CryptoNostrEvent);
 }
 
 /**

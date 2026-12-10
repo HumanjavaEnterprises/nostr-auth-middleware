@@ -1,69 +1,45 @@
 /**
- * @fileoverview Logging utilities for the Nostr Auth Middleware
- * Provides a centralized logging system with file and console output
+ * @fileoverview Logging for the Nostr Auth Middleware.
+ *
+ * The library is SILENT by default: it never writes to the console or to files.
+ * To see its logs, inject a logger once at startup:
+ *
+ * ```ts
+ * import { setLogger } from 'nostr-auth-middleware';
+ * setLogger(console);            // or a pino / winston / bunyan instance
+ * ```
+ *
  * @module logger
  */
 
-import winston from 'winston';
+/** Minimal logger shape. `console`, pino, winston and bunyan all satisfy it. */
+export interface Logger {
+  debug(message: string, ...meta: unknown[]): void;
+  info(message: string, ...meta: unknown[]): void;
+  warn(message: string, ...meta: unknown[]): void;
+  error(message: string, ...meta: unknown[]): void;
+}
+
+const noop = (): void => {};
+const silentLogger: Logger = { debug: noop, info: noop, warn: noop, error: noop };
+
+let sink: Logger = silentLogger;
 
 /**
- * Custom log format that includes timestamp and context
- * @param {{ level: string, message: string, timestamp: string, context: string }} info - Log information
- * @returns {string} Formatted log message
- * @example
- * // Output: "2024-02-02T12:30:00Z [AuthService] info: User authenticated"
+ * Sets the logger used by every module of this library.
+ * Pass `null` (or nothing) to go back to silent.
  */
-const logFormat = winston.format.printf(({ level, message, timestamp, context }) => {
-  return `${timestamp} [${context}] ${level}: ${message}`;
+export function setLogger(logger?: Logger | null): void {
+  sink = logger ?? silentLogger;
+}
+
+/**
+ * Returns a logger that prefixes messages with `[context]` and forwards them to the
+ * injected sink at call time (so `setLogger` after import still takes effect).
+ */
+export const createLogger = (context: string): Logger => ({
+  debug: (message, ...meta) => sink.debug(`[${context}] ${message}`, ...meta),
+  info: (message, ...meta) => sink.info(`[${context}] ${message}`, ...meta),
+  warn: (message, ...meta) => sink.warn(`[${context}] ${message}`, ...meta),
+  error: (message, ...meta) => sink.error(`[${context}] ${message}`, ...meta),
 });
-
-/**
- * Creates a new Winston logger instance with the specified context
- * @param {string} context - The context/category for the logger (e.g., 'AuthService', 'APIKeyUtils')
- * @returns {winston.Logger} Configured Winston logger instance
- * @description
- * Creates a logger with the following features:
- * - Console output with colors for development
- * - File output for errors (error.log)
- * - File output for all logs (combined.log)
- * - Timestamps and context labels
- * - Configurable log level via LOG_LEVEL env var
- * @example
- * const logger = createLogger('AuthService');
- * logger.info('Starting authentication process');
- * logger.error('Authentication failed', { error: 'Invalid token' });
- */
-export const createLogger = (context: string) => {
-  return winston.createLogger({
-    level: process.env.LOG_LEVEL || 'info',
-    format: winston.format.combine(
-      winston.format.timestamp(),
-      winston.format.colorize(),
-      logFormat
-    ),
-    defaultMeta: { context },
-    transports: [
-      new winston.transports.Console({
-        format: winston.format.combine(
-          winston.format.colorize(),
-          logFormat
-        )
-      }),
-      new winston.transports.File({ 
-        filename: 'error.log', 
-        level: 'error',
-        format: winston.format.combine(
-          winston.format.uncolorize(),
-          logFormat
-        )
-      }),
-      new winston.transports.File({ 
-        filename: 'combined.log',
-        format: winston.format.combine(
-          winston.format.uncolorize(),
-          logFormat
-        )
-      })
-    ]
-  });
-};

@@ -1,5 +1,5 @@
 /**
- * @fileoverview Environment configuration for the bundled standalone server (`dist/{esm,cjs}/server.js`).
+ * @fileoverview Environment configuration for the bundled standalone server (`dist/{esm,cjs}/start.js`).
  *
  * This module is NOT part of the library API and has no import-time side effects:
  * nothing is read from `process.env` until `loadConfig()` is called. The library

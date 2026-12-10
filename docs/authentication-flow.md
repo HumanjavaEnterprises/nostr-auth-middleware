@@ -118,9 +118,6 @@ sequenceDiagram
 
 ### 1. Frontend Initialization
 ```javascript
-// Using nostr-tools in your frontend
-import { getPublicKey, signEvent } from 'nostr-tools';
-
 // Check if user has a Nostr extension (like nos2x or Alby)
 const hasNostr = window.nostr !== undefined;
 ```
@@ -128,82 +125,55 @@ const hasNostr = window.nostr !== undefined;
 ### 2. Request Challenge
 ```javascript
 async function requestChallenge(pubkey) {
-  const response = await fetch('http://your-api/auth/nostr/challenge', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ pubkey }),
-  });
-  return await response.json();
+  // pubkey: 64 lowercase hex characters
+  const response = await fetch(`https://your-api/auth/nostr/challenge/${pubkey}`);
+  const { challenge } = await response.json();
+  return challenge; // a string, for example "nostr-auth: <payload>.<mac>"
 }
 ```
 
 ### 3. Sign Challenge
 ```javascript
-async function signChallenge(challengeEvent) {
-  // The event will be signed by the user's Nostr extension
-  const signedEvent = await window.nostr.signEvent({
+async function signChallenge(challenge) {
+  // The event is signed by the user's Nostr extension. The relay tag must be the origin
+  // of this site and must match the server's expectedOrigin (required in 0.7.0).
+  return window.nostr.signEvent({
     kind: 22242,
     created_at: Math.floor(Date.now() / 1000),
     tags: [
-      ['challenge', challengeEvent.id],
+      ['challenge', challenge],
+      ['relay', window.location.origin],
     ],
-    content: `nostr:auth:${challengeEvent.id}`,
+    content: '',
   });
-  return signedEvent;
 }
 ```
 
 ### 4. Verify and Get Token
 ```javascript
-async function verifySignature(challengeId, signedEvent) {
-  const response = await fetch('http://your-api/auth/nostr/verify', {
+async function verifySignature(event) {
+  const response = await fetch('https://your-api/auth/nostr/verify', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      challengeId,
-      signedEvent,
-    }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event }),
   });
-  return await response.json();
+  return response.json(); // { success: true, pubkey, token } on success
 }
 ```
 
 ### 5. Complete Flow Example
 ```javascript
 async function loginWithNostr() {
-  try {
-    // Get user's public key
-    const pubkey = await window.nostr.getPublicKey();
-    
-    // Request challenge
-    const { event: challengeEvent, challengeId } = await requestChallenge(pubkey);
-    
-    // Sign challenge
-    const signedEvent = await signChallenge(challengeEvent);
-    
-    // Verify signature and get JWT token
-    const { token, profile } = await verifySignature(challengeId, signedEvent);
-    
-    // Store token for future requests
-    localStorage.setItem('authToken', token);
-    
-    // Use token in subsequent API calls
-    const headers = {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    };
-    
-    return { token, profile };
-  } catch (error) {
-    console.error('Login failed:', error);
-    throw error;
-  }
+  const pubkey = await window.nostr.getPublicKey();
+  const challenge = await requestChallenge(pubkey);
+  const event = await signChallenge(challenge);
+  const result = await verifySignature(event);
+  if (!result.success) throw new Error(result.error || 'Login failed');
+  return result.token;
 }
 ```
+
+The bundled `NostrBrowserAuth` (`nostr-auth-middleware/browser`) does steps 2 to 4 for you.
 
 ## Detailed Steps (NIP-46)
 

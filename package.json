@@ -40,7 +40,7 @@
     "build:cjs": "tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'})+'\\\\n')\"",
     "build:esm": "tsc -p tsconfig.esm.json",
     "build:browser": "node esbuild.browser.mjs",
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch src/start.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -102,7 +102,7 @@
     "vitest": "^5.1.2"
   },
   "license": "MIT",
-  "sideEffects": false,
+  "sideEffects": ["./dist/esm/start.js", "./dist/cjs/start.js"],
   "peerDependenciesMeta": {
     "@supabase/supabase-js": {
       "optional": true

@@ -14,6 +14,10 @@ challenge tag, id recomputed, signature, time window, single use, HS256) is unch
 and covered by new end-to-end tests against a real express server.
 
 ### Breaking
+- **The standalone server starts from `dist/esm/start.js`** (or `dist/cjs/start.js`), not
+  `server.js`. `node dist/esm/server.js` now exits without listening: `server.js` only exports
+  `start()` and has no side effects on import. Replace `node dist/esm/server.js` with
+  `node dist/esm/start.js`; `ecosystem.config.cjs` and `npm run dev` already use it.
 - **Signed auth events must be bound to your origin.** New option `expectedOrigin`
   (string or list). `/verify` refuses an event without a `['relay', <origin>]` tag
   (NIP-42 semantics) whose origin matches. The constructor throws if `expectedOrigin`
@@ -93,9 +97,10 @@ and covered by new end-to-end tests against a real express server.
 - Removed runtime deps `winston`, `dotenv`, `@types/jsonwebtoken` (now dev).
 - README rewritten to the real API; it no longer suggests a JWT secret in a Vite env var.
 - Importing `dist/esm/server.js` or `dist/cjs/server.js` does nothing (no `.env` read, no
-  listen, no `process.exit`), so `sideEffects: false` holds. The standalone server starts
-  only when the file is the process entry point (`node dist/esm/server.js`).
-- `ecosystem.config.cjs` points at `dist/esm/server.js` (the old `dist/src/server.js` did not
+  listen, no `process.exit`). The server starts only from the explicit entry
+  `dist/{esm,cjs}/start.js` (not reachable through `exports`; listed in `sideEffects`), so it
+  works the same under node, pm2 (fork or cluster) and `--stack-trace-limit=0`.
+- `ecosystem.config.cjs` points at `dist/esm/start.js` (the old `dist/src/server.js` did not
   exist) and drops `node_args` flags that do nothing on Node >= 20. `SERVER_PRIVATE_KEY` is
   still read from the environment only.
 - Standalone server default `CHALLENGE_PREFIX` is now `nostr-auth:`, the same as the library

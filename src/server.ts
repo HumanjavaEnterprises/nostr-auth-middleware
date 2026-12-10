@@ -1,10 +1,8 @@
 /**
  * Standalone auth server (an application, not part of the library API).
- * Run: node dist/esm/server.js   (reads .env from the working directory if present)
- * Importing this file does nothing: it only starts when it is the process entry point.
+ * Run: node dist/esm/start.js   (or dist/cjs/start.js; reads .env from the working directory if present)
+ * Importing this file does nothing: it only exports start(). start.ts is the entry that calls it.
  */
-import { realpathSync } from 'fs';
-import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -16,34 +14,7 @@ import { NostrAuthConfig, JWTExpiresIn } from './types.js';
 
 const logger = createLogger('Server');
 
-/** Path of this module file, in both the ESM and the CJS build (V8 call site API). */
-function ownFilePath(): string | undefined {
-  const original = Error.prepareStackTrace;
-  try {
-    Error.prepareStackTrace = (_e, sites) => sites;
-    const sites = new Error().stack as unknown as Array<{ getFileName?: () => string | null | undefined }>;
-    const name = sites?.[0]?.getFileName?.();
-    if (!name) return undefined;
-    return name.startsWith('file:') ? fileURLToPath(name) : name;
-  } catch {
-    return undefined;
-  } finally {
-    Error.prepareStackTrace = original;
-  }
-}
-
-function isProcessEntryPoint(): boolean {
-  const entry = process.argv[1];
-  const self = ownFilePath();
-  if (!entry || !self) return false;
-  try {
-    return realpathSync(entry) === realpathSync(self);
-  } catch {
-    return false;
-  }
-}
-
-async function main(): Promise<void> {
+async function main(): Promise<import('http').Server> {
   const config = await loadConfig();
   const app = express();
   const PORT = config.port;
@@ -111,23 +82,27 @@ async function main(): Promise<void> {
   });
 
   // Start server
-  app.listen(PORT, () => {
-    logger.info(`Nostr Auth Middleware running on port ${PORT}`);
+  const server = app.listen(PORT, () => {
+    const address = server.address();
+    const port = address && typeof address === 'object' ? address.port : PORT;
+    logger.info(`Nostr Auth Middleware running on port ${port}`);
     logger.info(`Challenge store: ${config.supabaseUrl ? 'Supabase' : 'in-memory'}`);
   });
+  return server;
 }
 
-if (isProcessEntryPoint()) {
+/**
+ * Start the standalone server: console logging, `.env` from the working directory
+ * (Node >= 20.12 built-in loader, no dotenv), then listen on the configured port.
+ * Resolves with the listening http.Server; rejects if the configuration is invalid.
+ */
+export async function start(): Promise<import('http').Server> {
   // The application opts in to console logging; the library itself is silent.
   setLogger(console);
-  // Node >= 20.12 built-in .env loader (no dotenv dependency).
   try {
     process.loadEnvFile?.();
   } catch {
     // no .env file: use the process environment as-is
   }
-  main().catch((error: unknown) => {
-    logger.error('Failed to start:', error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  });
+  return main();
 }

@@ -1,7 +1,7 @@
 module.exports = {
   apps: [{
     name: 'nostr-auth-middleware',
-    script: 'dist/esm/server.js',
+    script: 'dist/esm/start.js',
     instances: 1,
     exec_mode: 'fork',
     watch: ['dist'],

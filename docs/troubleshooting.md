@@ -45,9 +45,13 @@ This guide helps you diagnose and fix common issues when using the Nostr Auth Mi
    const event = {
      kind: 22242,
      created_at: Math.floor(Date.now() / 1000),
-     tags: [['challenge', challengeId]],
-     content: `nostr:auth:${challengeId}`
+     tags: [
+       ['challenge', challenge],             // the string from GET /challenge/:pubkey
+       ['relay', 'https://your-site.example'] // must match the server's expectedOrigin
+     ],
+     content: ''
    };
+   // POST { event: signedEvent } to /verify
    ```
 
 ## Environment-Specific Issues

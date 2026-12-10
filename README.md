@@ -239,8 +239,10 @@ a replayed request is refused (bounded cache, `maxSeenRequests`, default 10000).
   page that writes its own client code can still put any origin in the tag.
 - The library router has no rate limiting; add your own per-IP limit (for example
   `express-rate-limit`) in front of `/verify`.
-- The bundled standalone server (`node dist/esm/server.js`, configured by env) has a per-IP
-  limit (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX_REQUESTS`). Behind a proxy or tunnel
+- The bundled standalone server (`node dist/esm/start.js`, configured by env) has a per-IP
+  limit (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX_REQUESTS`). Importing `dist/*/server.js` no longer
+  starts anything; start the server with `node dist/esm/start.js` (or `dist/cjs/start.js`, or pm2 via
+  `ecosystem.config.cjs`). Behind a proxy or tunnel
   (e.g. cloudflared) set `TRUSTED_PROXIES`, otherwise every client shares one bucket.
 - Keep `jwtSecret` on the server only. Use a separate jwtSecret per service.
 - Dependency status: `npm audit` reports 0 vulnerabilities for 0.7.0. Report security issues

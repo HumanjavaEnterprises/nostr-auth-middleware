@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { getPublicKey, getEventHash, finalizeEvent } from 'nostr-tools';
+import { getPublicKeySync, calculateEventId, finalizeEvent } from 'nostr-crypto-utils';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { schnorr } from '@noble/curves/secp256k1';
 import * as fs from 'fs';
@@ -41,11 +41,11 @@ const getConfig = (): TestConfig => {
 // Generate a test key pair
 const privKeyBytes = schnorr.utils.randomPrivateKey();
 const TEST_PRIVKEY = bytesToHex(privKeyBytes);
-const TEST_PUBKEY = getPublicKey(hexToBytes(TEST_PRIVKEY));
+const TEST_PUBKEY = getPublicKeySync(hexToBytes(TEST_PRIVKEY));
 
 async function signEvent(event: NostrEvent, privateKey: Uint8Array): Promise<string> {
   try {
-    const signedEvent = finalizeEvent(event, privateKey);
+    const signedEvent = await finalizeEvent(event, privateKey);
     return signedEvent.sig;
   } catch (error) {
     console.error('Failed to sign event:', error);
@@ -154,7 +154,7 @@ async function testAuthFlow(config: TestConfig) {
     sig: ''
   };
   
-  event.id = getEventHash(event);
+  event.id = await calculateEventId(event);
   event.sig = await signEvent(event, hexToBytes(TEST_PRIVKEY));
   
   // Test verification

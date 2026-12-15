@@ -13,7 +13,7 @@ files and logs nothing. Everything is configured in code.
 
 ## Requirements
 
-- Node.js >= 20
+- Node.js >= 22.12
 - `express` 4 or 5 (peer dependency)
 - Optional: `@supabase/supabase-js` 2.x, only if you store challenges in Supabase
 
@@ -243,7 +243,12 @@ a replayed request is refused (bounded cache, `maxSeenRequests`, default 10000).
   limit (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX_REQUESTS`). Importing `dist/*/server.js` no longer
   starts anything; start the server with `node dist/esm/start.js` (or `dist/cjs/start.js`, or pm2 via
   `ecosystem.config.cjs`). It needs `JWT_SECRET` and `AUTH_ORIGINS` (the origin or
-  comma-separated origins your users log in on) and will not start without them. Behind a proxy or tunnel
+  comma-separated origins your users log in on) and will not start without them. Every `/auth/nostr`
+  request to it must send an `X-API-Key` header matching one of the comma-separated `API_KEYS`; if
+  `API_KEYS` is unset the server starts but answers 401 "Invalid API key" to every `/auth/nostr`
+  request (`/health` is open). An API key in browser code is not a secret: anyone who loads the page
+  can read it, so treat it as an app identifier, not as authentication. The library router has no API
+  key. On SIGTERM or SIGINT it closes the server and exits 0. Behind a proxy or tunnel
   (e.g. cloudflared) set `TRUSTED_PROXIES`, otherwise every client shares one bucket.
 - Keep `jwtSecret` on the server only. Use a separate jwtSecret per service.
 - Dependency status: `npm audit` reports 0 vulnerabilities for 0.7.0. Report security issues

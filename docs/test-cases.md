@@ -50,147 +50,48 @@ sudo ./scripts/tests/test-auth.sh --env production --test config
 
 ### 2. Authentication Flow Tests
 
+The standalone server (`node dist/esm/start.js`) needs `JWT_SECRET`, `AUTH_ORIGINS` and
+`API_KEYS`, and every `/auth/nostr` request must send `X-API-Key` with one of the `API_KEYS`
+values. Without `API_KEYS` every `/auth/nostr` request returns 401.
+
 #### Request Challenge
 ```bash
-curl -X POST http://localhost:3000/auth/nostr/challenge \
-  -H "Content-Type: application/json" \
-  -d '{
-    "pubkey": "npub1...your_public_key"
-  }'
+curl http://localhost:3002/auth/nostr/challenge/<64-hex-pubkey> \
+  -H "X-API-Key: <one of API_KEYS>"
 
 # Expected Response:
-# {
-#   "challengeId": "abc123...",
-#   "event": {
-#     "kind": 22242,
-#     "created_at": 1234567890,
-#     "content": "Challenge for authentication: abc123...",
-#     "tags": [["p", "npub1...your_public_key"]],
-#     "pubkey": "server_pubkey..."
-#   }
-# }
+# { "challenge": "nostr-auth: <payload>.<mac>" }
 ```
 
 #### Verify Challenge Response
+Sign a kind 22242 event with the user's key, with tags `["challenge", <challenge>]` and
+`["relay", <one of AUTH_ORIGINS>]`, then post it:
+
 ```bash
-curl -X POST http://localhost:3000/auth/nostr/verify \
+curl -X POST http://localhost:3002/auth/nostr/verify \
   -H "Content-Type: application/json" \
-  -d '{
-    "challengeId": "abc123...",
-    "signedEvent": {
-      "kind": 22242,
-      "created_at": 1234567890,
-      "content": "Challenge response: abc123...",
-      "tags": [
-        ["p", "server_pubkey..."],
-        ["e", "challenge_event_id..."]
-      ],
-      "pubkey": "npub1...your_public_key",
-      "id": "signed_event_id...",
-      "sig": "signature..."
-    }
-  }'
+  -H "X-API-Key: <one of API_KEYS>" \
+  -d '{ "event": { "kind": 22242, "created_at": 1234567890, "content": "", "tags": [["challenge", "nostr-auth: ..."], ["relay", "http://localhost:3000"]], "pubkey": "<64-hex-pubkey>", "id": "...", "sig": "..." } }'
 
 # Expected Response:
-# {
-#   "success": true,
-#   "token": "jwt_token...",
-#   "profile": {
-#     "pubkey": "npub1...",
-#     "name": "User Name",
-#     "about": "About me",
-#     "picture": "https://..."
-#   }
-# }
+# { "success": true, "pubkey": "<64-hex-pubkey>", "token": "<jwt>" }
+# A reused challenge, a wrong origin or a bad signature returns 401 with { "success": false, "error": "..." }.
 ```
 
-### 3. Enrollment Tests
+### 3. Key Management Tests
 
-#### Start Enrollment
 ```bash
-curl -X POST http://localhost:3000/auth/nostr/enroll \
-  -H "Content-Type: application/json" \
-  -d '{
-    "pubkey": "npub1...your_public_key"
-  }'
-
-# Expected Response:
-# {
-#   "verificationEvent": {
-#     "kind": 22243,
-#     "created_at": 1234567890,
-#     "content": "Enrollment verification request",
-#     "tags": [["p", "npub1...your_public_key"]],
-#     "pubkey": "server_pubkey..."
-#   },
-#   "expiresAt": 1234567890
-# }
-```
-
-#### Verify Enrollment
-```bash
-curl -X POST http://localhost:3000/auth/nostr/enroll/verify \
-  -H "Content-Type: application/json" \
-  -d '{
-    "signedEvent": {
-      "kind": 22243,
-      "created_at": 1234567890,
-      "content": "Enrollment verification response",
-      "tags": [
-        ["p", "server_pubkey..."],
-        ["e", "verification_event_id..."]
-      ],
-      "pubkey": "npub1...your_public_key",
-      "id": "signed_event_id...",
-      "sig": "signature..."
-    }
-  }'
-
-# Expected Response:
-# {
-#   "success": true,
-#   "message": "Enrollment verified"
-# }
-```
-
-### 4. Key Management Tests
-
-#### Development Mode
-```bash
-# Test local key generation
 ./scripts/tests/test-auth.sh --env development --test keys
-
-# Test key persistence
-./scripts/tests/test-auth.sh --env development --test key-persistence
 ```
 
-#### Production Mode
+### 4. Logging Tests
+
+The library logs nothing by default and never writes log files; the standalone server logs
+to the console. The script still checks that `LOG_DIR` is writable for deployments that
+redirect output there:
+
 ```bash
-# Test Supabase key management
-sudo ./scripts/tests/test-auth.sh --env production --test keys
-
-# Test key rotation
-sudo ./scripts/tests/test-auth.sh --env production --test key-rotation
-```
-
-### 5. Logging Tests
-
-#### Development Mode
-```bash
-# Test local logging
 ./scripts/tests/test-auth.sh --env development --test logging
-
-# Test log rotation
-./scripts/tests/test-auth.sh --env development --test log-rotation
-```
-
-#### Production Mode
-```bash
-# Test system logging
-sudo ./scripts/tests/test-auth.sh --env production --test logging
-
-# Test log management
-sudo ./scripts/tests/test-auth.sh --env production --test log-management
 ```
 
 ## Automated Test Suite
@@ -198,11 +99,7 @@ sudo ./scripts/tests/test-auth.sh --env production --test log-management
 Run the complete test suite:
 
 ```bash
-# Development environment
-npm run test:dev
-
-# Production environment
-npm run test:prod
+npm test
 ```
 
 ## Test Coverage

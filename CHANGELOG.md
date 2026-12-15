@@ -14,10 +14,17 @@ challenge tag, id recomputed, signature, time window, single use, HS256) is unch
 and covered by new end-to-end tests against a real express server.
 
 ### Breaking
+- **Node.js 22.12 or newer is required** (`engines`). Node 20 is past end of life. CI now runs on Node 22, 24 and 26.
 - **The standalone server starts from `dist/esm/start.js`** (or `dist/cjs/start.js`), not
   `server.js`. `node dist/esm/server.js` now exits without listening: `server.js` only exports
   `start()` and has no side effects on import. Replace `node dist/esm/server.js` with
   `node dist/esm/start.js`; `ecosystem.config.cjs` and `npm run dev` already use it.
+- **The standalone server requires `AUTH_ORIGINS`** (the origin or comma-separated origins
+  your users log in on). Without it `start.js` exits 1 with
+  "FATAL: AUTH_ORIGINS environment variable is required". It also exits 1, naming the port,
+  when the port is in use (it used to log "running" and exit 0), and SIGTERM / SIGINT now
+  close the server and exit 0. Its `/auth/nostr` routes need `X-API-Key` matching `API_KEYS`
+  (unchanged, now documented).
 - **Signed auth events must be bound to your origin.** New option `expectedOrigin`
   (string or list). `/verify` refuses an event without a `['relay', <origin>]` tag
   (NIP-42 semantics) whose origin matches. The constructor throws if `expectedOrigin`

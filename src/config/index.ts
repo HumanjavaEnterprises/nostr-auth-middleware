@@ -33,7 +33,7 @@ export interface KeyConfig {
  * and never written anywhere (pre-0.7 versions generated one and stored the private
  * key in plaintext in a Supabase `server_keys` table).
  *
- * @throws {Error} If `JWT_SECRET` is missing
+ * @throws {Error} If `JWT_SECRET` or `AUTH_ORIGINS` is missing
  */
 export async function loadConfig(): Promise<NostrConfig> {
   const jwtSecret = process.env.JWT_SECRET;
@@ -47,6 +47,9 @@ export async function loadConfig(): Promise<NostrConfig> {
   }
 
   const origins = process.env.AUTH_ORIGINS?.split(',').map(s => s.trim()).filter(Boolean);
+  if (!origins || origins.length === 0) {
+    throw new Error('FATAL: AUTH_ORIGINS environment variable is required (the origin or comma-separated origins your users log in on)');
+  }
 
   return {
     // Server config
@@ -74,7 +77,7 @@ export async function loadConfig(): Promise<NostrConfig> {
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1h',
     jwtIssuer: process.env.JWT_ISSUER || undefined,
     jwtAudience: process.env.JWT_AUDIENCE || undefined,
-    expectedOrigin: origins && origins.length ? origins : undefined,
+    expectedOrigin: origins,
     testMode: process.env.TEST_MODE === 'true',
     // Optional configs
     eventTimeoutMs: parseInt(process.env.EVENT_TIMEOUT_MS || '300000', 10),

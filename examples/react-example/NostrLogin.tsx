@@ -4,13 +4,21 @@ interface NostrLoginProps {
   onLoginSuccess?: (token: string, pubkey: string) => void;
   onLoginError?: (error: Error) => void;
   apiUrl?: string;
+  /**
+   * Sent as X-API-Key. The bundled standalone server (node dist/esm/start.js) refuses every
+   * /auth/nostr request without one of its API_KEYS. Not needed for the library router.
+   * A key shipped in browser code is not a secret: anyone who loads the page can read it.
+   */
+  apiKey?: string;
 }
 
 export const NostrLogin: React.FC<NostrLoginProps> = ({
   onLoginSuccess,
   onLoginError,
   apiUrl = 'http://localhost:3000',
+  apiKey,
 }) => {
+  const keyHeader: Record<string, string> = apiKey ? { 'X-API-Key': apiKey } : {};
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,7 +29,7 @@ export const NostrLogin: React.FC<NostrLoginProps> = ({
   };
 
   const requestChallenge = async (pubkey: string): Promise<string> => {
-    const response = await fetch(`${apiUrl}/auth/nostr/challenge/${pubkey}`);
+    const response = await fetch(`${apiUrl}/auth/nostr/challenge/${pubkey}`, { headers: keyHeader });
     if (!response.ok) {
       throw new Error('Failed to get challenge');
     }
@@ -45,7 +53,7 @@ export const NostrLogin: React.FC<NostrLoginProps> = ({
   const verifySignature = async (event: any) => {
     const response = await fetch(`${apiUrl}/auth/nostr/verify`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...keyHeader },
       body: JSON.stringify({ event }),
     });
     const result = await response.json();

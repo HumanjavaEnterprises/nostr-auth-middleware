@@ -18,7 +18,6 @@ The middleware supports two deployment environments:
 
 ### Development Mode
 - Local directory structure
-- Auto-generated test keys
 - In-memory data storage option
 - Hot-reloading enabled
 - Detailed logging
@@ -156,9 +155,10 @@ The middleware supports two deployment environments:
 
 - Security
   ```bash
-  SERVER_PRIVATE_KEY=  # Auto-generated
-  SERVER_PUBLIC_KEY=   # Auto-generated
-  JWT_SECRET=          # Required in production
+  SERVER_PRIVATE_KEY=  # Optional; never generated or stored by the server
+  JWT_SECRET=          # Required, at least 32 bytes
+  AUTH_ORIGINS=        # Required, origin(s) users log in on
+  API_KEYS=            # Sent as X-API-Key on /auth/nostr; unset means every request gets 401
   ```
 
 ### Configuration Files

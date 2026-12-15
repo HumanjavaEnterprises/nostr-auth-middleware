@@ -9,7 +9,9 @@ NC='\033[0m'
 # Default values
 ENV="development"
 TEST_TYPE="all"
-BASE_URL="http://localhost:3000/auth/nostr"
+BASE_URL="${AUTH_HOST:-http://localhost:3002}/auth/nostr"
+# The standalone server requires X-API-Key on /auth/nostr routes (one of its API_KEYS).
+API_KEY="${TEST_API_KEY:-${API_KEYS%%,*}}"
 
 # Parse command line arguments
 while [[ $# -gt 0 ]]; do
@@ -166,27 +168,25 @@ test_logging() {
 test_auth_flow() {
   echo -e "\n${YELLOW}Testing authentication flow...${NC}"
   
-  # Generate test keypair
-  TEST_PRIVKEY=$(openssl rand -hex 32)
-  TEST_PUBKEY=$(node -e "
-    const { getPublicKey } = require('nostr-tools');
-    console.log(getPublicKey('$TEST_PRIVKEY'));
+  # Generate a throwaway test key in memory (never written to disk)
+  TEST_PUBKEY=$(node --input-type=module -e "
+    import { generateKeyPair, getPublicKeySync } from 'nostr-crypto-utils';
+    console.log(getPublicKeySync((await generateKeyPair()).privateKey));
   ")
-  
+
   # Test challenge request
-  CHALLENGE_RESPONSE=$(curl -s -X POST "$BASE_URL/challenge" \
-    -H "Content-Type: application/json" \
-    -d "{\"pubkey\": \"$TEST_PUBKEY\"}")
-  
-  CHALLENGE_ID=$(echo $CHALLENGE_RESPONSE | jq -r '.challengeId')
-  
-  if [[ ! -z "$CHALLENGE_ID" && "$CHALLENGE_ID" != "null" ]]; then
+  CHALLENGE_RESPONSE=$(curl -s "$BASE_URL/challenge/$TEST_PUBKEY" \
+    -H "X-API-Key: $API_KEY")
+
+  CHALLENGE=$(echo "$CHALLENGE_RESPONSE" | jq -r '.challenge')
+
+  if [[ -n "$CHALLENGE" && "$CHALLENGE" != "null" ]]; then
     echo -e "${GREEN}✓ Challenge request successful${NC}"
   else
-    echo -e "${RED}✗ Challenge request failed${NC}"
+    echo -e "${RED}✗ Challenge request failed: $CHALLENGE_RESPONSE${NC}"
     return 1
   fi
-  
+
   # More auth flow tests can be added here
 }
 

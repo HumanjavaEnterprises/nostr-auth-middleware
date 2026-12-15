@@ -217,7 +217,8 @@ This guide helps you diagnose and fix common issues when using the Nostr Auth Mi
 
 **Error:**
 ```
-Challenge expired or not found
+Challenge expired
+Challenge not found
 ```
 
 **Fix:**
@@ -225,9 +226,15 @@ Challenge expired or not found
 2. Ensure client clock is synchronized
 3. Verify challenge handling:
    ```typescript
-   const { event: challengeEvent, challengeId } = await requestChallenge(pubkey);
+   const res = await fetch(`/auth/nostr/challenge/${pubkey}`);
+   const { challenge } = await res.json(); // a string
    // Sign immediately after receiving
-   const signedEvent = await window.nostr.signEvent(event);
+   const signedEvent = await window.nostr.signEvent({
+     kind: 22242,
+     created_at: Math.floor(Date.now() / 1000),
+     tags: [['challenge', challenge], ['relay', window.location.origin]],
+     content: '',
+   });
    ```
 
 ### Database Connection
@@ -300,14 +307,16 @@ Component not rendering or updating
 **Solution:**
 1. Check imports:
    ```typescript
-   import { NostrLogin } from '@maiqr/nostr-auth-enroll/react';
+   // The example component from examples/react-example (the package ships no React component)
+   import { NostrLogin } from './NostrLogin';
    ```
 
 2. Verify props:
    ```typescript
    <NostrLogin
-     apiUrl="http://localhost:3000"
-     onLoginSuccess={(token, profile) => {
+     apiUrl="http://localhost:3002"
+     apiKey="<one of API_KEYS>" // standalone server only; not a secret in browser code
+     onLoginSuccess={(token, pubkey) => {
        // Handle success
      }}
      onLoginError={(error) => {

@@ -11,11 +11,12 @@ if [ ! -f .env ]; then
     cp .env.example .env 2>/dev/null || touch .env
 fi
 
-# Check for server keys in .env
-if ! grep -q "SERVER_PRIVATE_KEY=" .env || ! grep -q "SERVER_PUBLIC_KEY=" .env; then
-    echo "⚠️  No server keys found in .env"
-    echo "Keys will be auto-generated on first startup"
-fi
+# The server needs JWT_SECRET (32+ bytes), AUTH_ORIGINS and API_KEYS
+for var in JWT_SECRET AUTH_ORIGINS API_KEYS; do
+    if ! grep -q "^${var}=." .env; then
+        echo "⚠️  ${var} is not set in .env"
+    fi
+done
 
 # Build the project
 echo "Building TypeScript..."

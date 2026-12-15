@@ -110,11 +110,24 @@ sequenceDiagram
     Note over C,A: Metadata endpoints
     C->>A: GET /nip46/info
     A->>C: {pubkey, relays, supportedMethods}
-    C->>A: GET /nip46/bunker-uri
-    A->>C: {bunkerUri: "bunker://..."}
 ```
 
 ## Detailed Steps (NIP-07)
+
+### Standalone server: X-API-Key
+
+The library router (`new NostrAuthMiddleware(...).getRouter()`) has no API key. The bundled
+standalone server (`node dist/esm/start.js`) puts an API key check in front of every
+`/auth/nostr` route: each request must send an `X-API-Key` header equal to one of the
+comma-separated `API_KEYS` values, otherwise it gets 401 `{ "error": "Invalid API key" }`.
+If `API_KEYS` is unset or empty the server still starts, but every `/auth/nostr` request
+returns 401 (`/health` is not affected).
+
+An API key placed in browser code is not a secret: anyone who loads the page can read it.
+It identifies the calling app; it does not authenticate the user. The signed challenge
+does that. When the browser calls the standalone server directly, add the header to both
+calls below, for example `headers: { 'X-API-Key': API_KEY }`.
+
 
 ### 1. Frontend Initialization
 ```javascript
@@ -299,7 +312,7 @@ const signer = createNip46Signer(
   }
 );
 
-// Mount routes: POST /request, GET /info, GET /bunker-uri
+// Mount routes: POST /request, GET /info (build the bunker URI with signer.getBunkerUri())
 app.use('/nip46', signer.getRouter());
 
 // Clean up on shutdown

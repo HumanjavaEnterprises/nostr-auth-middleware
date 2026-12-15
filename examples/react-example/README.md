@@ -51,6 +51,9 @@ interface NostrLoginProps {
   
   // URL of your nostr-auth-middleware server
   apiUrl?: string;
+  // Sent as X-API-Key; required by the standalone server (API_KEYS), not by the library router.
+  // A key in browser code is not a secret.
+  apiKey?: string;
 }
 ```
 

@@ -13,7 +13,7 @@ files and logs nothing. Everything is configured in code.
 
 ## Requirements
 
-- Node.js >= 22.12
+- Node.js >= 24.24
 - `express` 4 or 5 (peer dependency)
 - Optional: `@supabase/supabase-js` 2.x, only if you store challenges in Supabase
 

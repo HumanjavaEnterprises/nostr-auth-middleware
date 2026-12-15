@@ -8,7 +8,7 @@
   "module": "./dist/esm/index.js",
   "types": "./dist/types/index.d.ts",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=24.24.0"
   },
   "exports": {
     ".": {
@@ -89,7 +89,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^26.1.1",
+    "@types/node": "^24.19.4",
     "@typescript-eslint/eslint-plugin": "^8.65.0",
     "@typescript-eslint/parser": "^8.65.0",
     "@vitest/coverage-v8": "^5.1.2",

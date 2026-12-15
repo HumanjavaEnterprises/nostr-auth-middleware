@@ -51,8 +51,10 @@ an individual is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-[conduct@humanjavaenterprises.org](mailto:conduct@humanjavaenterprises.org).
+reported to the community leaders responsible for enforcement. Do not post
+details publicly. Open an issue with the "Code of Conduct concern" template at
+https://github.com/HumanjavaEnterprises/nostr-auth-middleware/issues/new/choose, or mention
+@vveerrgg, and the maintainer will give you a private channel for your report.
 All complaints will be reviewed and investigated promptly and fairly.
 
 ## Enforcement Guidelines

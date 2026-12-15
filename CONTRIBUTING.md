@@ -1,97 +1,60 @@
-# Contributing to Nostr Auth Middleware
+# Contributing to nostr-auth-middleware
 
-First off, thank you for considering contributing to Nostr Auth Middleware! It's people like you that make this tool better for everyone.
+Thank you for considering a contribution.
 
 ## Code of Conduct
 
-By participating in this project, you are expected to uphold our [Code of Conduct](CODE_OF_CONDUCT.md).
+Everyone taking part in this project is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
-## How Can I Contribute?
+## Reporting security issues
 
-### Reporting Bugs
+Never report a vulnerability in a public issue. Use a private advisory:
+https://github.com/HumanjavaEnterprises/nostr-auth-middleware/security/advisories/new
 
-Before creating bug reports, please check the issue list as you might find out that you don't need to create one. When you are creating a bug report, please include as many details as possible:
+## Reporting bugs and suggesting features
 
-* Use a clear and descriptive title
-* Describe the exact steps which reproduce the problem
-* Provide specific examples to demonstrate the steps
-* Describe the behavior you observed after following the steps
-* Explain which behavior you expected to see instead and why
-* Include any error messages or logs
+Use the issue templates at
+https://github.com/HumanjavaEnterprises/nostr-auth-middleware/issues/new/choose and search the
+existing issues first. A good report includes a clear title, exact steps to
+reproduce, a minimal code example, what you expected and what happened, and your
+runtime and package version.
 
-### Suggesting Enhancements
+## Development setup
 
-If you have a suggestion for a new feature or enhancement:
+Requirements: Node.js 24.24 or newer (`.nvmrc` pins 24).
 
-* Use a clear and descriptive title
-* Provide a step-by-step description of the suggested enhancement
-* Provide specific examples to demonstrate the steps
-* Describe the current behavior and explain which behavior you expected to see instead
-* Explain why this enhancement would be useful
+```bash
+git clone https://github.com/<your-username>/nostr-auth-middleware.git
+cd nostr-auth-middleware
+nvm use
+npm install
+```
 
-### Pull Requests
+## Before opening a pull request
 
-* Fill in the required template
-* Do not include issue numbers in the PR title
-* Follow the TypeScript styleguide
-* Include thoughtfully-worded, well-structured tests
-* Document new code
-* End all files with a newline
+Run these and make sure they pass:
 
-## Development Process
+```bash
+npm run lint
+npm test
+npm run build
+```
 
-1. Fork the repo
-2. Create a new branch from `main`:
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-3. Make your changes
-4. Run the tests:
-   ```bash
-   npm test
-   ```
-5. Commit your changes using a descriptive commit message
-6. Push to your fork
-7. Submit a Pull Request
+## Pull requests
 
-## Pull Request Process
+1. Fork the repo and branch from `main`.
+2. Keep each change focused, and add or update tests.
+3. Update README.md and CHANGELOG.md when behavior changes.
+4. Fill in the pull request template.
 
-1. Update the README.md with details of changes if needed
-2. Update the documentation with details of any changes to the interface
-3. The PR will be merged once you have the sign-off of at least one maintainer
+## Style
 
-## Style Guides
+- TypeScript, following the existing code style.
+- JSDoc on public APIs.
+- Prefer zero new runtime dependencies. This family uses its own Nostr libraries,
+  not `nostr-tools`.
 
-### Git Commit Messages
+## License
 
-* Use the present tense ("Add feature" not "Added feature")
-* Use the imperative mood ("Move cursor to..." not "Moves cursor to...")
-* Limit the first line to 72 characters or less
-* Reference issues and pull requests liberally after the first line
-
-### TypeScript Style Guide
-
-* Use TypeScript for all new code
-* Follow the existing code style
-* Use meaningful variable names
-* Document complex code sections
-* Add types for all parameters and return values
-
-### Documentation Style Guide
-
-* Use Markdown
-* Reference functions and classes with backticks: \`myFunction()\`
-* Include code examples for new features
-* Keep explanations clear and concise
-
-## Community
-
-* Join our [Discord](https://discord.gg/your-invite-link)
-* Follow us on [Twitter](https://twitter.com/your-handle)
-* Read our [blog](https://your-blog-url.com)
-
-## Questions?
-
-Feel free to open an issue with your question or reach out to the maintainers directly.
-
-Thank you for contributing! 🚀
+By contributing, you agree that your contributions are licensed under the MIT License.

@@ -4,25 +4,24 @@ about: Suggest an idea for this project
 title: '[FEATURE] '
 labels: enhancement
 assignees: ''
-
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+> **Security issue?** Do not open a public issue. Report it privately at
+> https://github.com/HumanjavaEnterprises/nostr-auth-middleware/security/advisories/new
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+**Is your feature request related to a problem?**
+A clear and concise description of the problem.
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+**Describe the solution you would like**
+What you want to happen.
 
-**Example Usage**
+**Describe alternatives you have considered**
+Other approaches or workarounds.
+
+**Example usage**
 ```typescript
-// Add example code showing how you envision using this feature
+// How you would like to use this feature
 ```
 
-**Security Considerations**
-Please describe any security implications of this feature request.
-
 **Additional context**
-Add any other context or screenshots about the feature request here.
+Anything else that helps.

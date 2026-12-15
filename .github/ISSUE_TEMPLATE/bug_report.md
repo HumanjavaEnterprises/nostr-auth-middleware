@@ -1,34 +1,34 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report something that does not work as documented
 title: '[BUG] '
 labels: bug
 assignees: ''
-
 ---
+
+> **Security issue?** Do not open a public issue. Report it privately at
+> https://github.com/HumanjavaEnterprises/nostr-auth-middleware/security/advisories/new
 
 **Describe the bug**
 A clear and concise description of what the bug is.
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Configure middleware '...'
-2. Make request to endpoint '....'
-3. Pass authentication token '....'
-4. See error
+**To reproduce**
+1. Import '...'
+2. Call '...' with '...'
+3. See error
 
 **Expected behavior**
-A clear and concise description of what you expected to happen.
+What you expected to happen.
 
-**Code Example**
+**Minimal code example**
 ```typescript
-// Add minimal code example that reproduces the issue
+// Smallest snippet that reproduces the issue
 ```
 
-**Environment:**
- - OS: [e.g. macOS]
- - Node.js version: [e.g. 18.0.0]
- - Package version: [e.g. 0.1.0]
+**Environment**
+- OS: [e.g. macOS 15]
+- Runtime: [e.g. Node.js 24.24, Chrome 140, Cloudflare Workers]
+- Package version: [e.g. 0.3.0]
 
 **Additional context**
-Add any other context about the problem here.
+Logs, stack traces or anything else that helps.

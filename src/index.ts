@@ -1,6 +1,9 @@
 /**
  * Main exports for the Nostr Auth Middleware package
- * @module @humanjavaenterprises/nostr-auth-middleware
+ * @module nostr-auth-middleware
+ *
+ * Importing this module has no side effects: it reads no environment variables,
+ * writes no files and logs nothing. All configuration is passed in code.
  */
 
 // Core middleware
@@ -44,11 +47,35 @@ export {
   validateChallengeEvent,
   validateEnrollmentEvent,
   getChallengeTagValue,
+  getRelayTagValue,
+  isEventBoundToOrigin,
+  isValidPubkey,
+  normalizeOrigin,
   DEFAULT_CHALLENGE_KIND
 } from './validators/event.validator.js';
 
-// Configuration
-export { config } from './config.js';
+// Session tokens
+export { generateJWT, verifyJWT, MIN_JWT_SECRET_BYTES } from './utils/jwt.utils.js';
+export type { JWTClaimOptions, SessionTokenPayload } from './utils/jwt.utils.js';
+
+// Consumed-nonce storage (challenges are stateless)
+export {
+  MemoryNonceStore,
+  SupabaseNonceStore,
+  NonceStoreFullError,
+  DEFAULT_MAX_CONSUMED_NONCES,
+  VERIFY_BUSY_ERROR,
+} from './stores/nonce-store.js';
+export type {
+  ConsumedNonceStore,
+  SupabaseLike,
+  MemoryNonceStoreOptions,
+  SupabaseNonceStoreOptions,
+} from './stores/nonce-store.js';
+
+// Logging (silent by default)
+export { setLogger } from './utils/logger.js';
+export type { Logger } from './utils/logger.js';
 
 /**
  * Create and configure a new Nostr Auth Middleware instance
@@ -57,17 +84,17 @@ export { config } from './config.js';
  * 
  * @example
  * ```typescript
- * import { createNostrAuth } from '@humanjavaenterprises/nostr-auth-middleware';
- * 
+ * import { createNostrAuth } from 'nostr-auth-middleware';
+ *
  * const nostrAuth = createNostrAuth({
- *   supabaseUrl: process.env.SUPABASE_URL,
- *   supabaseKey: process.env.SUPABASE_KEY,
- *   privateKey: process.env.SERVER_PRIVATE_KEY,
- *   port: 3000,
- *   keyManagementMode: 'local'
+ *   jwtSecret: process.env.JWT_SECRET!,        // >= 32 bytes, server-side only
+ *   jwtExpiresIn: '1h',
+ *   eventTimeoutMs: 300000,
+ *   keyManagementMode: 'production',
+ *   expectedOrigin: 'https://app.example.com', // events must carry ['relay', this origin]
  * });
- * 
- * app.use('/auth/nostr', nostrAuth.router);
+ *
+ * app.use('/auth/nostr', nostrAuth.getRouter());
  * ```
  */
 export const createNostrAuth = (config: NostrAuthConfig): NostrAuthMiddleware => {
@@ -87,7 +114,7 @@ export const createNostrAuth = (config: NostrAuthConfig): NostrAuthMiddleware =>
  */
 export const createNip46Signer = (
   config: Nip46SignerConfig,
-  handlers: import('nostr-crypto-utils/nip46').Nip46SignerHandlers
+  handlers: import('nostr-crypto-utils').Nip46SignerHandlers
 ): Nip46SignerMiddleware => {
   return new Nip46SignerMiddleware(config, handlers);
 };

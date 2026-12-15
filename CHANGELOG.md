@@ -7,6 +7,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
+Fixes from the 2026-11-10 external review. The core challenge check (kind 22242,
+challenge tag, id recomputed, signature, time window, single use, HS256) is unchanged
+and covered by new end-to-end tests against a real express server.
+
+### Breaking
+- **Node.js 22.12 or newer is required** (`engines`). Node 20 is past end of life. CI now runs on Node 22, 24 and 26.
+- **The standalone server starts from `dist/esm/start.js`** (or `dist/cjs/start.js`), not
+  `server.js`. `node dist/esm/server.js` now exits without listening: `server.js` only exports
+  `start()` and has no side effects on import. Replace `node dist/esm/server.js` with
+  `node dist/esm/start.js`; `ecosystem.config.cjs` and `npm run dev` already use it.
+- **The standalone server requires `AUTH_ORIGINS`** (the origin or comma-separated origins
+  your users log in on). Without it `start.js` exits 1 with
+  "FATAL: AUTH_ORIGINS environment variable is required". It also exits 1, naming the port,
+  when the port is in use (it used to log "running" and exit 0), and SIGTERM / SIGINT now
+  close the server and exit 0. Its `/auth/nostr` routes need `X-API-Key` matching `API_KEYS`
+  (unchanged, now documented).
+- **Signed auth events must be bound to your origin.** New option `expectedOrigin`
+  (string or list). `/verify` refuses an event without a `['relay', <origin>]` tag
+  (NIP-42 semantics) whose origin matches. The constructor throws if `expectedOrigin`
+  is missing. Opt out with `requireOriginTag: false` (old behaviour). The bundled
+  `NostrBrowserAuth` / `Nip46AuthHandler` add the tag (page origin, or `origin` option).
+- **`jwtSecret` must be at least 32 bytes**; there is no default secret.
+- **`config` export removed** from the package entry. Importing the package no longer
+  reads `process.env` or throws without `JWT_SECRET`. Pass all configuration in code.
+- **`nostr-auth-middleware/browser` is client-only ESM** (`NostrBrowserAuth`,
+  `Nip46AuthHandler` + types); it no longer re-exports the server API. The IIFE build
+  moved to the `nostr-auth-middleware/browser.min.js` subpath; the top-level `browser`
+  field is gone.
+- **`verifySession(token)` verifies a session JWT** (signature, `exp`, alg, `iss`/`aud`).
+  It used to take a pubkey and return `true` for any 64-hex string on the server.
+- **Logging is silent by default and never writes files.** winston (and its
+  `error.log` / `combined.log` in the working directory) is gone. Use `setLogger(console)`
+  or any `debug/info/warn/error` logger.
+- **Challenges are stateless.** A challenge is `<prefix> <base64url payload>.<HMAC>` with
+  payload `{pubkey, iat, exp, nonce}`, MAC'd under a key derived from `jwtSecret`
+  (`HMAC(jwtSecret, 'nostr-auth-middleware/challenge/v1')`). Issuing stores nothing, so
+  requesting challenges can no longer exhaust a quota, lock a user out or cancel a pending
+  login. Single use is enforced by recording the nonce in a **`ConsumedNonceStore`**
+  (`consume(nonce, expiresAt) → boolean`, atomic) when a valid event is verified. This
+  replaces the `challenges` table / pending-challenge store: `challengeStore`,
+  `maxChallenges`, `maxChallengesPerPubkey`, `ChallengeStore`, `MemoryChallengeStore`,
+  `SupabaseChallengeStore` and `ChallengeLimitError` are removed; use `nonceStore`,
+  `maxConsumedNonces`, `MemoryNonceStore`, `SupabaseNonceStore` (table `consumed_nonces`,
+  primary key `nonce`), `NonceStoreFullError`. The memory store is per process: several
+  instances must share a store. A full memory store refuses `/verify` with 503, never
+  `/challenge`. Changing `jwtSecret` invalidates outstanding challenges.
+- **Pubkey must be 64 lowercase hex** (`/challenge/:pubkey` answers 400).
+- **`GET /bunker-uri` removed from the NIP-46 router** (it served the connect secret to
+  anyone). The operator gets it from `signer.getBunkerUri()` and delivers it out of band.
+- **NIP-46 connect secret is one-time by default** (first successful `connect` consumes
+  it; `reusableSecret: true` opts out), and request events are replay-protected
+  (signature + `requestMaxAgeSeconds` 300 + bounded seen-id cache `maxSeenRequests`).
+- **`Nip46SignerMiddleware` fails closed on `connect`** (follows nostr-crypto-utils
+  0.10): it needs `secret` and/or an `onConnect(clientPubkey, params)` callback; the
+  constructor throws without one unless `allowOpenConnect: true`. `signerSecretKey`
+  must be 64 lowercase hex.
+- **`@supabase/supabase-js` is an optional peer dependency.** Pass a client as
+  `supabase`, or install it to keep using `supabaseUrl` + `supabaseKey`.
+- Standalone server `loadConfig()` no longer loads `.env` itself, never generates a
+  server key and never stores a private key in Supabase (`server_keys`).
+- Requires Node >= 20 and `nostr-crypto-utils` ^0.10.0.
+
+### Security
+- Single use is atomic in both stores (memory: synchronous check-and-set; Supabase: one
+  INSERT against the primary key). 50 concurrent `/verify` calls with one event give
+  exactly one JWT. Supabase `{ error }` results are checked; expired rows are deleted on
+  write.
+- `verifyChallenge` reads the event's own data properties once into a plain copy, so a
+  getter cannot change `pubkey` after the signature check.
+- `POST /verify` and `POST /nip46/request` answer 400 (not 500) when the body is missing or
+  was not parsed as JSON.
+- Standalone server: the per-IP rate limiter is built after `.env` is loaded (it ignored
+  `RATE_LIMIT_*` from `.env` before).
+- Session JWTs carry `sub` and a random `jti`; optional `iss` / `aud` (`jwtIssuer`,
+  `jwtAudience`). `verifyJWT` (now exported) pins HS256 and requires `exp`.
+- The NIP-46 signer passes `signerPubkey` to the connect check.
+
+### Fixed
+- NIP-46 signer works in ESM when `signerPubkey` is omitted (bare `require` removed).
+- Cleanup timers are `unref()`'d and no longer keep the process alive.
+
+### Added
+- `ConsumedNonceStore` interface, `MemoryNonceStore`, `SupabaseNonceStore`,
+  `NonceStoreFullError`, `VERIFY_BUSY_ERROR`, `Nip46SignerMiddleware.getBunkerUri()`,
+  `verifyToken()` / `destroy()` on `NostrAuthMiddleware`,
+  `isEventBoundToOrigin`, `getRelayTagValue`, `isValidPubkey`, `normalizeOrigin`,
+  `setLogger`, `generateJWT` / `verifyJWT` exports.
+
+### Packaging
+- Tarball ships only `dist` JS + `.d.ts`, README, LICENSE, CHANGELOG, SECURITY.md (no
+  source maps, docs, examples). `dist/cjs/package.json` marks the CommonJS build. Added `license`,
+  `sideEffects: false`, `exports["./package.json"]`.
+- Removed runtime deps `winston`, `dotenv`, `@types/jsonwebtoken` (now dev).
+- README rewritten to the real API; it no longer suggests a JWT secret in a Vite env var.
+- Importing `dist/esm/server.js` or `dist/cjs/server.js` does nothing (no `.env` read, no
+  listen, no `process.exit`). The server starts only from the explicit entry
+  `dist/{esm,cjs}/start.js` (not reachable through `exports`; listed in `sideEffects`), so it
+  works the same under node, pm2 (fork or cluster) and `--stack-trace-limit=0`.
+- `ecosystem.config.cjs` points at `dist/esm/start.js` (the old `dist/src/server.js` did not
+  exist) and drops `node_args` flags that do nothing on Node >= 20. `SERVER_PRIVATE_KEY` is
+  still read from the environment only.
+- Standalone server default `CHALLENGE_PREFIX` is now `nostr-auth:`, the same as the library
+  default (was `nostr:auth:`). Set `CHALLENGE_PREFIX` to keep the old value.
+- README: the NIP-46 signer example uses an allow-list in `onConnect`; it says to use a
+  separate jwtSecret per service and points to SECURITY.md for dependency status.
+- Tests: the 10k-request and 50-concurrent-verify HTTP tests use one bounded keep-alive
+  agent (fresh sockets exhausted local ports on macOS); a test proves importing the built
+  server file with `JWT_SECRET` unset neither exits nor listens.
+
 ## [0.6.1] - 2026-12-07
 
 ### Fixed

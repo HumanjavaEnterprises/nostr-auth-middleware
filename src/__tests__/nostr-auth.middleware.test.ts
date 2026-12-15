@@ -15,7 +15,7 @@ describe('NostrAuthMiddleware', () => {
   let mockNostrService: NostrService;
 
   const testConfig: Partial<NostrAuthConfig> = {
-    jwtSecret: 'test-secret-key',
+    jwtSecret: 'test-secret-key-0123456789abcdef0123456789',
     jwtExpiresIn: '24h' as JWTExpiresIn,
     eventTimeoutMs: 5000,
     keyManagementMode: 'development' as const,
@@ -51,7 +51,7 @@ describe('NostrAuthMiddleware', () => {
   });
 
   describe('handleChallenge', () => {
-    const mockPubkey = '123abc';
+    const mockPubkey = 'ab'.repeat(32);
     const mockChallenge: NostrChallenge = {
       id: '123',
       pubkey: mockPubkey,

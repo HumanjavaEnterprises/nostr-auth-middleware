@@ -22,7 +22,8 @@ import type {
   Nip46Session,
   Nip46Response,
   SignedNostrEvent,
-} from 'nostr-crypto-utils/nip46';
+} from 'nostr-crypto-utils';
+import { resolveServiceOrigin } from './origin.js';
 
 /**
  * Transport interface — consumer provides relay I/O
@@ -44,6 +45,7 @@ export class Nip46AuthHandler {
   private readonly timeout: number;
   private readonly serverUrl: string;
   private readonly permissions?: string;
+  private readonly origin?: string;
 
   private remotePubkey: string;
   private relays: string[];
@@ -57,6 +59,7 @@ export class Nip46AuthHandler {
     this.timeout = config.timeout || 30000;
     this.serverUrl = config.serverUrl || '';
     this.permissions = config.permissions;
+    this.origin = config.origin;
 
     if (config.bunkerUri) {
       const parsed = parseBunkerURI(config.bunkerUri);
@@ -135,7 +138,8 @@ export class Nip46AuthHandler {
       throw new Error('Server URL is required for authentication. Set serverUrl in config.');
     }
 
-    const challengeRes = await fetch(`${this.serverUrl}/challenge/${pubkey}`);
+    const origin = resolveServiceOrigin(this.origin, this.serverUrl);
+    const challengeRes = await fetch(`${this.serverUrl}/challenge/${encodeURIComponent(pubkey)}`);
     if (!challengeRes.ok) {
       throw new Error('Failed to get challenge from server');
     }
@@ -148,6 +152,7 @@ export class Nip46AuthHandler {
       created_at: timestamp,
       content: `Sign this message to authenticate: ${challenge}`,
       tags: [
+        ['relay', origin],
         ['p', pubkey],
         ['challenge', challenge],
       ],

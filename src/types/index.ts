@@ -139,6 +139,12 @@ export interface NostrAuthConfig extends SecurityConfig {
   jwtSecret: string;
   /** JWT expiration time */
   jwtExpiresIn: JWTExpiresIn;
+  /** JWT `iss` claim to set and require */
+  jwtIssuer?: string;
+  /** JWT `aud` claim to set and require */
+  jwtAudience?: string;
+  /** Origin(s) a signed auth event must be bound to (see the library `NostrAuthConfig.expectedOrigin`) */
+  expectedOrigin?: string | string[];
   /** Enable test mode */
   testMode?: boolean;
 }

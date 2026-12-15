@@ -1,17 +1,13 @@
 /**
- * Browser-specific entry point for Nostr Auth Middleware
- * This file is used to create the browser bundle
+ * Browser / client entry point: `import { NostrBrowserAuth } from 'nostr-auth-middleware/browser'`.
+ *
+ * Contains ONLY client code (NIP-07 and NIP-46 login helpers). No server code
+ * (express, jsonwebtoken, Supabase), no environment reads, no JWT secret: the session
+ * JWT is issued and verified by your server, never in the browser.
  */
 
-export * from './index.js';
-
-/**
- * Browser-specific exports
- */
-
-import type { NostrEvent, Nip46AuthConfig, Nip46AuthResult } from './types.js';
-import { NostrBrowserAuth, type NostrBrowserConfig } from './browser/nostr-browser-auth.js';
-import { Nip46AuthHandler, type Nip46Transport } from './browser/nip46-auth-handler.js';
-
-export { NostrEvent, NostrBrowserAuth, NostrBrowserConfig };
-export { Nip46AuthHandler, Nip46Transport, Nip46AuthConfig, Nip46AuthResult };
+export { NostrBrowserAuth } from './browser/nostr-browser-auth.js';
+export type { NostrBrowserConfig } from './browser/nostr-browser-auth.js';
+export { Nip46AuthHandler } from './browser/nip46-auth-handler.js';
+export type { Nip46Transport } from './browser/nip46-auth-handler.js';
+export type { NostrEvent, Nip46AuthConfig, Nip46AuthResult } from './types.js';

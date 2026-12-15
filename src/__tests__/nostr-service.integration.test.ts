@@ -19,12 +19,15 @@ import {
 import { NostrService } from '../services/nostr.service.js';
 import type { NostrEvent, NostrAuthConfig, JWTExpiresIn } from '../types.js';
 
+const ORIGIN = 'https://app.example.com';
+
 const baseConfig: NostrAuthConfig = {
-  jwtSecret: 'integration-test-secret',
+  jwtSecret: 'integration-test-secret-0123456789abcdef',
   jwtExpiresIn: '1h' as JWTExpiresIn,
   eventTimeoutMs: 300000,
   keyManagementMode: 'development',
   challengePrefix: 'nostr:auth:',
+  expectedOrigin: ORIGIN,
 };
 
 /** Generate a signer keypair; returns { priv, pub } with pub as 64-hex string. */
@@ -51,6 +54,7 @@ async function signChallengeEvent(
     created_at: Math.floor(Date.now() / 1000),
     content: `Sign this message to authenticate: ${challenge}`,
     tags: [
+      ['relay', ORIGIN],
       ['p', pubkey],
       ['challenge', challenge],
     ],
@@ -61,44 +65,53 @@ async function signChallengeEvent(
 }
 
 /**
- * Minimal in-memory fake of the Supabase query-builder surface used by
- * NostrService (from/insert/delete/select/eq/order/limit/maybeSingle).
+ * Minimal in-memory fake of the Supabase / PostgREST query-builder surface used by
+ * SupabaseNonceStore (insert with a unique nonce / delete / lt).
  */
 function makeFakeSupabase() {
   let rows: Record<string, unknown>[] = [];
 
   function builder() {
-    const state: { op: string | null; filters: [string, unknown][]; values: Record<string, unknown>[] | null } = {
-      op: null,
-      filters: [],
-      values: null,
-    };
+    const st: {
+      op: string | null;
+      filters: ((r: Record<string, unknown>) => boolean)[];
+      values: Record<string, unknown>[] | null;
+      returning: boolean;
+      count: boolean;
+    } = { op: null, filters: [], values: null, returning: false, count: false };
 
-    const match = (row: Record<string, unknown>) =>
-      state.filters.every(([c, v]) => row[c] === v);
+    const match = (row: Record<string, unknown>) => st.filters.every((f) => f(row));
 
     const exec = async (single: boolean) => {
-      if (state.op === 'insert') {
-        rows.push(...(state.values ?? []).map((v) => ({ ...v })));
-        return { data: state.values, error: null };
-      }
-      if (state.op === 'delete') {
-        rows = rows.filter((r) => !match(r));
+      if (st.op === 'insert') {
+        // primary key on nonce, like the documented consumed_nonces table
+        if ((st.values ?? []).some((v) => rows.some((r) => r.nonce === v.nonce))) {
+          return { data: null, error: { message: 'duplicate key', code: '23505' } };
+        }
+        rows.push(...(st.values ?? []).map((v) => ({ ...v })));
         return { data: null, error: null };
       }
-      if (state.op === 'select') {
-        const res = rows.filter(match);
-        if (single) return { data: res[0] ?? null, error: null };
-        return { data: res, error: null };
+      if (st.op === 'delete') {
+        const deleted = rows.filter(match);
+        rows = rows.filter((r) => !match(r));
+        return { data: st.returning ? deleted : null, error: null };
       }
-      return { data: null, error: null };
+      const res = rows.filter(match);
+      if (st.count) return { data: null, count: res.length, error: null };
+      return { data: single ? (res[0] ?? null) : res, error: null };
     };
 
     const api: Record<string, unknown> = {
-      insert(vals: Record<string, unknown>[]) { state.op = 'insert'; state.values = vals; return api; },
-      delete() { state.op = 'delete'; return api; },
-      select() { state.op = 'select'; return api; },
-      eq(col: string, val: unknown) { state.filters.push([col, val]); return api; },
+      insert(vals: Record<string, unknown>[]) { st.op = 'insert'; st.values = vals; return api; },
+      delete() { st.op = 'delete'; return api; },
+      select(_cols?: string, opts?: { count?: string }) {
+        if (st.op === 'delete') st.returning = true;
+        else { st.op = 'select'; st.count = !!opts?.count; }
+        return api;
+      },
+      eq(col: string, val: unknown) { st.filters.push((r) => r[col] === val); return api; },
+      lt(col: string, val: number) { st.filters.push((r) => (r[col] as number) < val); return api; },
+      gte(col: string, val: number) { st.filters.push((r) => (r[col] as number) >= val); return api; },
       order() { return api; },
       limit() { return api; },
       maybeSingle() { return exec(true); },
@@ -118,10 +131,8 @@ function makeFakeSupabase() {
 
 /** Constructs a service that uses a stubbed Supabase client. */
 function makeSupabaseService() {
-  const service = new NostrService(baseConfig);
   const fake = makeFakeSupabase();
-  // Inject the fake store; the constructor only wires supabase when url+key given.
-  (service as unknown as { supabase: unknown }).supabase = fake.client;
+  const service = new NostrService({ ...baseConfig, supabase: fake.client });
   return { service, fake };
 }
 
@@ -180,9 +191,9 @@ describe('NostrService challenge/verify — in-memory store', () => {
     expect(c1).not.toBe(c2);
     expect(c1).not.toContain(pub);
     expect(c2).not.toContain(pub);
-    // 32-byte hex nonce embedded in the prefixed challenge string.
-    expect(c1).toMatch(/[0-9a-f]{64}/);
-    expect(c2).toMatch(/[0-9a-f]{64}/);
+    // Stateless challenge: '<prefix> <base64url payload>.<base64url HMAC>'.
+    expect(c1).toMatch(/^nostr:auth: [A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
+    expect(c2).toMatch(/^nostr:auth: [A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
   });
 
   it('(d) replayed challenge is rejected (single-use)', async () => {
@@ -252,18 +263,17 @@ describe('NostrService challenge/verify — stubbed Supabase store', () => {
     expect((await service.verifyChallenge(event)).success).toBe(false);
   });
 
-  it('does not lock out after a second challenge request (no .single() failure)', async () => {
+  it('a second challenge request does not cancel the first; issuing stores nothing', async () => {
     const { service, fake } = makeSupabaseService();
     track(service);
     const { priv, pub } = await makeKeys();
 
-    // Two challenge requests before verifying (reload / double-click).
-    await service.createChallenge(pub);
+    const challenge1 = await service.createChallenge(pub);
     const challenge2 = await service.createChallenge(pub);
-    // Prior rows are cleared, so exactly one live challenge remains.
-    expect(fake.rowCount()).toBe(1);
+    expect(fake.rowCount()).toBe(0);
 
-    const event = await signChallengeEvent(priv, pub, challenge2);
-    expect((await service.verifyChallenge(event)).success).toBe(true);
+    expect((await service.verifyChallenge(await signChallengeEvent(priv, pub, challenge2))).success).toBe(true);
+    expect((await service.verifyChallenge(await signChallengeEvent(priv, pub, challenge1))).success).toBe(true);
+    expect(fake.rowCount()).toBe(2); // two consumed nonces
   });
 });

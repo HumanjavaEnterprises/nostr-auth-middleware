@@ -1,18 +1,17 @@
 module.exports = {
   apps: [{
     name: 'nostr-auth-middleware',
-    script: 'dist/src/server.js',
+    script: 'dist/esm/start.js',
     instances: 1,
-    exec_mode: 'cluster',
+    exec_mode: 'fork',
     watch: ['dist'],
     ignore_watch: ['node_modules', 'logs'],
-    node_args: '--experimental-specifier-resolution=node --es-module-specifier-resolution=node',
     env: {
       NODE_ENV: 'development',
       PORT: 3002,
       TEST_MODE: 'true',
       LOG_LEVEL: 'debug',
-      SERVER_PRIVATE_KEY: 'b97258b86388c8374693bab215a5e7055098a1acd86a9ef1c0a62b93ef09f1d8',
+      SERVER_PRIVATE_KEY: process.env.SERVER_PRIVATE_KEY,
       CORS_ORIGINS: 'http://localhost:3000,http://localhost:3001',
       NOSTR_RELAYS: 'wss://relay.maiqr.app,wss://relay.damus.io,wss://relay.nostr.band',
       KEY_MANAGEMENT_MODE: 'development'

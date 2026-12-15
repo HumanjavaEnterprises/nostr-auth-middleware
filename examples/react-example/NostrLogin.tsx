@@ -1,16 +1,24 @@
 import React, { useState, useCallback } from 'react';
 
 interface NostrLoginProps {
-  onLoginSuccess?: (token: string, profile: any) => void;
+  onLoginSuccess?: (token: string, pubkey: string) => void;
   onLoginError?: (error: Error) => void;
   apiUrl?: string;
+  /**
+   * Sent as X-API-Key. The bundled standalone server (node dist/esm/start.js) refuses every
+   * /auth/nostr request without one of its API_KEYS. Not needed for the library router.
+   * A key shipped in browser code is not a secret: anyone who loads the page can read it.
+   */
+  apiKey?: string;
 }
 
 export const NostrLogin: React.FC<NostrLoginProps> = ({
   onLoginSuccess,
   onLoginError,
   apiUrl = 'http://localhost:3000',
+  apiKey,
 }) => {
+  const keyHeader: Record<string, string> = apiKey ? { 'X-API-Key': apiKey } : {};
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,51 +28,39 @@ export const NostrLogin: React.FC<NostrLoginProps> = ({
     }
   };
 
-  const requestChallenge = async (pubkey: string) => {
-    const response = await fetch(`${apiUrl}/auth/nostr/challenge`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ pubkey }),
-    });
-
+  const requestChallenge = async (pubkey: string): Promise<string> => {
+    const response = await fetch(`${apiUrl}/auth/nostr/challenge/${pubkey}`, { headers: keyHeader });
     if (!response.ok) {
       throw new Error('Failed to get challenge');
     }
-
-    return response.json();
+    const { challenge } = await response.json();
+    return challenge;
   };
 
-  const signChallenge = async (challengeEvent: any) => {
-    const signedEvent = await window.nostr.signEvent({
+  // 0.7.0 requires a ['relay', <origin>] tag that matches the server's expectedOrigin.
+  const signChallenge = async (challenge: string) => {
+    return window.nostr.signEvent({
       kind: 22242,
       created_at: Math.floor(Date.now() / 1000),
       tags: [
-        ['challenge', challengeEvent.id],
+        ['challenge', challenge],
+        ['relay', window.location.origin],
       ],
-      content: `nostr:auth:${challengeEvent.id}`,
+      content: '',
     });
-    return signedEvent;
   };
 
-  const verifySignature = async (challengeId: string, signedEvent: any) => {
+  const verifySignature = async (event: any) => {
     const response = await fetch(`${apiUrl}/auth/nostr/verify`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        challengeId,
-        signedEvent,
-      }),
+      headers: { 'Content-Type': 'application/json', ...keyHeader },
+      body: JSON.stringify({ event }),
     });
-
-    if (!response.ok) {
-      throw new Error('Failed to verify signature');
+    const result = await response.json();
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'Failed to verify signature');
     }
-
-    return response.json();
+    return result as { success: true; pubkey: string; token: string };
   };
 
   const handleLogin = useCallback(async () => {
@@ -72,26 +68,17 @@ export const NostrLogin: React.FC<NostrLoginProps> = ({
     setError(null);
 
     try {
-      // Check if Nostr is available
       await checkNostrAvailability();
-
-      // Get user's public key
       const pubkey = await window.nostr.getPublicKey();
-
-      // Request challenge
-      const { event: challengeEvent, challengeId } = await requestChallenge(pubkey);
-
-      // Sign challenge
-      const signedEvent = await signChallenge(challengeEvent);
-
-      // Verify signature and get JWT token
-      const { token, profile } = await verifySignature(challengeId, signedEvent);
+      const challenge = await requestChallenge(pubkey);
+      const signedEvent = await signChallenge(challenge);
+      const { token } = await verifySignature(signedEvent);
 
       // Store token in localStorage
       localStorage.setItem('authToken', token);
 
       // Call success callback
-      onLoginSuccess?.(token, profile);
+      onLoginSuccess?.(token, pubkey);
     } catch (err: any) {
       const errorMessage = err.message || 'Failed to login with Nostr';
       setError(errorMessage);

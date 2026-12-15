@@ -1,15 +1,14 @@
 {
   "name": "nostr-auth-middleware",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "A focused, security-first authentication middleware for Nostr applications",
   "author": "vveerrgg",
   "type": "module",
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
   "types": "./dist/types/index.d.ts",
-  "browser": "./dist/browser/nostr-auth-middleware.min.js",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.12.0"
   },
   "exports": {
     ".": {
@@ -18,19 +17,22 @@
       "require": "./dist/cjs/index.js"
     },
     "./browser": {
-      "import": "./dist/browser/nostr-auth-middleware.min.js",
-      "types": "./dist/types/browser.d.ts"
-    }
+      "types": "./dist/types/browser.d.ts",
+      "import": "./dist/esm/browser.js",
+      "require": "./dist/cjs/browser.js",
+      "default": "./dist/esm/browser.js"
+    },
+    "./browser.min.js": "./dist/browser/nostr-auth-middleware.min.js",
+    "./package.json": "./package.json"
   },
   "files": [
-    "dist/",
-    "docs/",
-    "examples/**/*",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/cjs/package.json",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
-    "SECURITY.md",
-    "CONTRIBUTING.md"
+    "SECURITY.md"
   ],
   "scripts": {
     "build": "npm run clean && npm run build:types && npm run build:cjs && npm run build:esm && npm run build:browser",
@@ -38,7 +40,7 @@
     "build:cjs": "tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'})+'\\\\n')\"",
     "build:esm": "tsc -p tsconfig.esm.json",
     "build:browser": "node esbuild.browser.mjs",
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch src/start.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -46,7 +48,7 @@
     "prepare": "npm run build",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "prepublishOnly": "npm run lint && npm run test"
+    "prepublishOnly": "npm run lint && npm run build && npm test"
   },
   "keywords": [
     "nostr",
@@ -68,27 +70,25 @@
   },
   "homepage": "https://github.com/HumanjavaEnterprises/nostr-auth-middleware#readme",
   "peerDependencies": {
+    "@supabase/supabase-js": "^2.0.0",
     "@types/express": "^4.17.21 || ^5.0.0",
     "express": "^4.18.2 || ^5.0.0"
   },
   "dependencies": {
     "@noble/curves": "^2.2.0",
     "@noble/hashes": "^2.2.0",
-    "@supabase/supabase-js": "^2.110.8",
-    "@types/jsonwebtoken": "^9.0.10",
     "cors": "^2.8.6",
-    "dotenv": "^17.4.2",
     "express-rate-limit": "^8.6.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
-    "nostr-crypto-utils": "^0.9.1",
-    "tslib": "^2.8.1",
-    "winston": "^3.19.0"
+    "nostr-crypto-utils": "^0.10.0",
+    "tslib": "^2.8.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.1.1",
     "@typescript-eslint/eslint-plugin": "^8.65.0",
     "@typescript-eslint/parser": "^8.65.0",
@@ -101,5 +101,18 @@
     "tsx": "^4.23.1",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "license": "MIT",
+  "sideEffects": ["./dist/esm/start.js", "./dist/cjs/start.js"],
+  "peerDependenciesMeta": {
+    "@supabase/supabase-js": {
+      "optional": true
+    },
+    "@types/express": {
+      "optional": true
+    }
+  },
+  "overrides": {
+    "minimatch": "^11.0.6"
   }
 }

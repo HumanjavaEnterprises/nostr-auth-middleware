@@ -110,17 +110,27 @@ sequenceDiagram
     Note over C,A: Metadata endpoints
     C->>A: GET /nip46/info
     A->>C: {pubkey, relays, supportedMethods}
-    C->>A: GET /nip46/bunker-uri
-    A->>C: {bunkerUri: "bunker://..."}
 ```
 
 ## Detailed Steps (NIP-07)
 
+### Standalone server: X-API-Key
+
+The library router (`new NostrAuthMiddleware(...).getRouter()`) has no API key. The bundled
+standalone server (`node dist/esm/start.js`) puts an API key check in front of every
+`/auth/nostr` route: each request must send an `X-API-Key` header equal to one of the
+comma-separated `API_KEYS` values, otherwise it gets 401 `{ "error": "Invalid API key" }`.
+If `API_KEYS` is unset or empty the server still starts, but every `/auth/nostr` request
+returns 401 (`/health` is not affected).
+
+An API key placed in browser code is not a secret: anyone who loads the page can read it.
+It identifies the calling app; it does not authenticate the user. The signed challenge
+does that. When the browser calls the standalone server directly, add the header to both
+calls below, for example `headers: { 'X-API-Key': API_KEY }`.
+
+
 ### 1. Frontend Initialization
 ```javascript
-// Using nostr-tools in your frontend
-import { getPublicKey, signEvent } from 'nostr-tools';
-
 // Check if user has a Nostr extension (like nos2x or Alby)
 const hasNostr = window.nostr !== undefined;
 ```
@@ -128,82 +138,55 @@ const hasNostr = window.nostr !== undefined;
 ### 2. Request Challenge
 ```javascript
 async function requestChallenge(pubkey) {
-  const response = await fetch('http://your-api/auth/nostr/challenge', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ pubkey }),
-  });
-  return await response.json();
+  // pubkey: 64 lowercase hex characters
+  const response = await fetch(`https://your-api/auth/nostr/challenge/${pubkey}`);
+  const { challenge } = await response.json();
+  return challenge; // a string, for example "nostr-auth: <payload>.<mac>"
 }
 ```
 
 ### 3. Sign Challenge
 ```javascript
-async function signChallenge(challengeEvent) {
-  // The event will be signed by the user's Nostr extension
-  const signedEvent = await window.nostr.signEvent({
+async function signChallenge(challenge) {
+  // The event is signed by the user's Nostr extension. The relay tag must be the origin
+  // of this site and must match the server's expectedOrigin (required in 0.7.0).
+  return window.nostr.signEvent({
     kind: 22242,
     created_at: Math.floor(Date.now() / 1000),
     tags: [
-      ['challenge', challengeEvent.id],
+      ['challenge', challenge],
+      ['relay', window.location.origin],
     ],
-    content: `nostr:auth:${challengeEvent.id}`,
+    content: '',
   });
-  return signedEvent;
 }
 ```
 
 ### 4. Verify and Get Token
 ```javascript
-async function verifySignature(challengeId, signedEvent) {
-  const response = await fetch('http://your-api/auth/nostr/verify', {
+async function verifySignature(event) {
+  const response = await fetch('https://your-api/auth/nostr/verify', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      challengeId,
-      signedEvent,
-    }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event }),
   });
-  return await response.json();
+  return response.json(); // { success: true, pubkey, token } on success
 }
 ```
 
 ### 5. Complete Flow Example
 ```javascript
 async function loginWithNostr() {
-  try {
-    // Get user's public key
-    const pubkey = await window.nostr.getPublicKey();
-    
-    // Request challenge
-    const { event: challengeEvent, challengeId } = await requestChallenge(pubkey);
-    
-    // Sign challenge
-    const signedEvent = await signChallenge(challengeEvent);
-    
-    // Verify signature and get JWT token
-    const { token, profile } = await verifySignature(challengeId, signedEvent);
-    
-    // Store token for future requests
-    localStorage.setItem('authToken', token);
-    
-    // Use token in subsequent API calls
-    const headers = {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    };
-    
-    return { token, profile };
-  } catch (error) {
-    console.error('Login failed:', error);
-    throw error;
-  }
+  const pubkey = await window.nostr.getPublicKey();
+  const challenge = await requestChallenge(pubkey);
+  const event = await signChallenge(challenge);
+  const result = await verifySignature(event);
+  if (!result.success) throw new Error(result.error || 'Login failed');
+  return result.token;
 }
 ```
+
+The bundled `NostrBrowserAuth` (`nostr-auth-middleware/browser`) does steps 2 to 4 for you.
 
 ## Detailed Steps (NIP-46)
 
@@ -329,7 +312,7 @@ const signer = createNip46Signer(
   }
 );
 
-// Mount routes: POST /request, GET /info, GET /bunker-uri
+// Mount routes: POST /request, GET /info (build the bunker URI with signer.getBunkerUri())
 app.use('/nip46', signer.getRouter());
 
 // Clean up on shutdown

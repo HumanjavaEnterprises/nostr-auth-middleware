@@ -51,10 +51,11 @@ export const ipWhitelist = (req: Request, res: Response, next: NextFunction) => 
   next();
 };
 
-// Rate limiting configuration
-export const rateLimiter = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000'), // Default 15 minutes
-  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100'), // Default 100 requests per window
+// Per-IP rate limiting for the standalone server. Built at startup (after .env is
+// loaded), keyed on req.ip, which follows the app's 'trust proxy' (TRUSTED_PROXIES).
+export const createRateLimiter = (options: { rateLimitWindowMs?: number; rateLimitMaxRequests?: number } = {}) => rateLimit({
+  windowMs: options.rateLimitWindowMs || 900000, // Default 15 minutes
+  max: options.rateLimitMaxRequests || 100, // Default 100 requests per window
   message: { error: 'Too many requests, please try again later' },
   standardHeaders: true,
   legacyHeaders: false,

@@ -165,12 +165,6 @@ Returns signer metadata.
 }
 ```
 
-#### `GET /bunker-uri`
-
-Returns a bunker:// URI for connecting to this signer.
-
-**Response:** `{ "bunkerUri": "bunker://abc123...?relay=wss://..." }`
-
 ### Methods
 
 #### `getRouter()`

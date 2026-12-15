@@ -7,6 +7,9 @@ import { Request, Response, NextFunction, Router } from 'express';
 import { NostrService } from '../services/nostr.service.js';
 import type { NostrEvent, NostrAuthConfig, JWTExpiresIn } from '../types.js';
 import { createLogger } from '../utils/logger.js';
+import { assertJwtSecret, type SessionTokenPayload } from '../utils/jwt.utils.js';
+import { isValidPubkey } from '../validators/event.validator.js';
+import { VERIFY_BUSY_ERROR } from '../stores/nonce-store.js';
 
 const logger = createLogger('NostrAuthMiddleware');
 
@@ -33,9 +36,7 @@ export class NostrAuthMiddleware {
    * @param {NostrService} [nostrService] - Optional NostrService instance for testing
    */
   constructor(config: Partial<NostrAuthConfig>, nostrService?: NostrService) {
-    if (!config.jwtSecret) {
-      throw new Error('JWT secret is required');
-    }
+    assertJwtSecret(config?.jwtSecret);
 
     // Ensure required properties are present with defaults
     const fullConfig: NostrAuthConfig = {
@@ -81,6 +82,10 @@ export class NostrAuthMiddleware {
         res.status(400).json({ error: 'Missing pubkey' });
         return;
       }
+      if (!isValidPubkey(pubkey)) {
+        res.status(400).json({ error: 'Invalid pubkey: expected 64 lowercase hex characters' });
+        return;
+      }
 
       const challenge = await this.nostrService.createChallenge(pubkey);
       res.json({ challenge });
@@ -99,7 +104,7 @@ export class NostrAuthMiddleware {
    */
   async handleVerification(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { event } = req.body as { event: NostrEvent };
+      const event = (req.body as { event?: NostrEvent } | undefined)?.event;
       if (!event) {
         res.status(400).json({ error: 'Missing event' });
         return;
@@ -107,7 +112,7 @@ export class NostrAuthMiddleware {
 
       const result = await this.nostrService.verifyChallenge(event);
       if (!result.success) {
-        res.status(401).json(result);
+        res.status(result.error === VERIFY_BUSY_ERROR ? 503 : 401).json(result);
         return;
       }
 
@@ -153,24 +158,35 @@ export class NostrAuthMiddleware {
   }
 
   /**
-   * Verify if a session is still valid by checking if the pubkey is still accessible
-   * @param pubkey - The public key to verify
-   * @returns Promise<boolean> - True if session is valid, false otherwise
+   * Verifies a session JWT issued by this middleware's /verify endpoint:
+   * HS256 signature, `exp`, and `iss` / `aud` when configured.
+   * @param token - The JWT (e.g. from an `Authorization: Bearer` header)
+   * @returns The verified payload ({ pubkey, sub, jti, iat, exp, ... })
+   * @throws {Error} 'Invalid JWT' if the token is not valid
    */
-  async verifySession(pubkey: string): Promise<boolean> {
+  verifyToken(token: string): SessionTokenPayload {
+    return this.nostrService.verifyToken(token);
+  }
+
+  /**
+   * Returns true if `token` is a valid, unexpired session JWT issued by this middleware.
+   * (Before 0.7 this took a pubkey and only checked its hex format on the server.)
+   * @param token - The JWT
+   */
+  async verifySession(token: string): Promise<boolean> {
     try {
-      // In browser mode, verify through extension
-      if (typeof window !== 'undefined' && window.nostr) {
-        const extensionPubkey = await window.nostr.getPublicKey();
-        return extensionPubkey === pubkey;
-      }
-      
-      // In server mode, just verify pubkey format
-      return /^[0-9a-f]{64}$/.test(pubkey);
-    } catch (error) {
-      console.error('Error verifying session:', error);
+      this.nostrService.verifyToken(token);
+      return true;
+    } catch {
       return false;
     }
+  }
+
+  /**
+   * Releases timers held by the default in-memory challenge store.
+   */
+  destroy(): void {
+    this.nostrService.destroy();
   }
 
   /**

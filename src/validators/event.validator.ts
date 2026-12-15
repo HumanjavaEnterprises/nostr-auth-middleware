@@ -6,7 +6,8 @@
  */
 
 import { NostrEvent } from '../types.js';
-import { verifySignature } from 'nostr-crypto-utils';
+import { verifySignature as verifyNostrSignature } from 'nostr-crypto-utils';
+import type { SignedNostrEvent } from 'nostr-crypto-utils';
 import { createLogger } from '../utils/logger.js';
 import { generateEventHash } from '../utils/crypto.utils.js';
 import { VerificationResult } from '../types.js';
@@ -28,6 +29,58 @@ export function getChallengeTagValue(event: NostrEvent): string | undefined {
   if (!Array.isArray(event.tags)) return undefined;
   const tag = event.tags.find(t => Array.isArray(t) && t[0] === 'challenge');
   return tag?.[1];
+}
+
+/** Strict pubkey format: 64 lowercase hex characters. */
+const PUBKEY_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * Returns true if `pubkey` is a canonical 64-char lowercase hex public key.
+ * @param {unknown} pubkey - Value to check
+ */
+export function isValidPubkey(pubkey: unknown): pubkey is string {
+  return typeof pubkey === 'string' && PUBKEY_RE.test(pubkey);
+}
+
+/**
+ * Normalizes a URL or origin string to its origin (`scheme://host[:port]`), lower-cased
+ * by the URL parser. Returns `null` for anything that is not an absolute URL with a host.
+ * @param {string} value - e.g. 'https://Auth.Example.com/auth/nostr'
+ */
+export function normalizeOrigin(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (!url.host || url.origin === 'null') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns the value of the event's first ['relay', <url>] tag (NIP-42 binding tag).
+ * @param {NostrEvent} event - The signed challenge event
+ */
+export function getRelayTagValue(event: NostrEvent): string | undefined {
+  if (!Array.isArray(event.tags)) return undefined;
+  const tag = event.tags.find(t => Array.isArray(t) && t[0] === 'relay');
+  return typeof tag?.[1] === 'string' ? tag[1] : undefined;
+}
+
+/**
+ * Checks that a signed auth event is bound to this service: it must carry a
+ * ['relay', <url>] tag (NIP-42 semantics) whose origin equals one of `expectedOrigins`.
+ * This stops a site from relaying a challenge it fetched from the real service and
+ * having the user sign it for a different origin.
+ * @param {NostrEvent} event - The signed challenge event
+ * @param {string[]} expectedOrigins - Allowed origins, e.g. ['https://app.example.com']
+ */
+export function isEventBoundToOrigin(event: NostrEvent, expectedOrigins: readonly string[]): boolean {
+  const value = getRelayTagValue(event);
+  if (!value) return false;
+  const origin = normalizeOrigin(value);
+  if (!origin) return false;
+  return expectedOrigins.some(expected => normalizeOrigin(expected) === origin);
 }
 
 /**
@@ -63,7 +116,7 @@ export async function validateEvent(event: NostrEvent): Promise<VerificationResu
     }
 
     // Verify signature
-    const isValid = await verifySignature(event);
+    const isValid = await verifyNostrSignature(event as SignedNostrEvent);
     if (!isValid) {
       return { success: false, error: 'Invalid signature' };
     }
@@ -136,7 +189,7 @@ export async function validateChallengeEvent(
     }
 
     // Verify signature
-    const signatureValid = await verifySignature(event);
+    const signatureValid = await verifyNostrSignature(event as SignedNostrEvent);
 
     if (!signatureValid) {
       logger.error('Invalid signature');
@@ -194,7 +247,7 @@ export async function validateEnrollmentEvent(event: NostrEvent): Promise<boolea
     }
 
     // Verify signature
-    const signatureValid = await verifySignature(event);
+    const signatureValid = await verifyNostrSignature(event as SignedNostrEvent);
 
     if (!signatureValid) {
       logger.error('Invalid signature');

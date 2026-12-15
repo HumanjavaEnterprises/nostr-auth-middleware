@@ -27,14 +27,7 @@ The test suite provides comprehensive coverage (94.8%) of the middleware's funct
 - Validates response format for profile data
 - Ensures proper error messages for invalid pubkeys
 
-### 4. Enrollment Tests
-- Tests successful enrollment initiation
-- Validates enrollment verification process
-- Checks error handling for invalid enrollment attempts
-- Tests enrollment state management
-- Verifies proper response formats
-
-### 5. Router Integration Tests
+### 4. Router Integration Tests
 - Validates proper route setup
 - Tests middleware integration
 - Verifies router configuration

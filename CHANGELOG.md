@@ -5,11 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-15
 
 - Minimum Node.js is now 24.24.0 (Node security release 2026-12-07); CI tests Node 24 and 26.
-
-## [0.7.0] - 2026-12-09
 
 Fixes from the 2026-11-10 external review. The core challenge check (kind 22242,
 challenge tag, id recomputed, signature, time window, single use, HS256) is unchanged

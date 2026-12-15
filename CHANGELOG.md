@@ -7,14 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.0] - 2026-12-15
 
-- Minimum Node.js is now 24.24.0 (Node security release 2026-12-07); CI tests Node 24 and 26.
-
 Fixes from the 2026-11-10 external review. The core challenge check (kind 22242,
 challenge tag, id recomputed, signature, time window, single use, HS256) is unchanged
 and covered by new end-to-end tests against a real express server.
 
 ### Breaking
-- **Node.js 22.12 or newer is required** (`engines`). Node 20 is past end of life. CI now runs on Node 22, 24 and 26.
+- **Node.js 24.24.0 or newer is required** (`engines`), for the Node security release of 2026-12-07. Node 20 and 22 are no longer supported. CI runs on Node 24 and 26.
 - **The standalone server starts from `dist/esm/start.js`** (or `dist/cjs/start.js`), not
   `server.js`. `node dist/esm/server.js` now exits without listening: `server.js` only exports
   `start()` and has no side effects on import. Replace `node dist/esm/server.js` with
